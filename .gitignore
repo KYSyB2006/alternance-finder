@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Cache de reponses API : volumineux, regenerable
+data/cache/*.json
+
+# Les annotations sont versionnees : ce sont les donnees du projet
+!data/annotations/*.csv
+
+.pytest_cache/
+.coverage
+htmlcov/
