@@ -18,11 +18,13 @@ import logging
 import os
 import sys
 from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from collecte.client import CacheReponses, ClientFranceTravail, Requete  # noqa: E402
+from collecte.depot import DepotOffres  # noqa: E402
 from collecte.normalisation import dedupliquer, depuis_reponse_api  # noqa: E402
 
 
@@ -78,6 +80,8 @@ def main() -> int:
     parser.add_argument("--max", type=int, default=150)
     parser.add_argument("--rejouer", action="store_true",
                         help="relit le cache au lieu d'appeler l'API")
+    parser.add_argument("--enregistrer", action="store_true",
+                        help="persiste en base et journalise l'essai de collecte")
     parser.add_argument("--verbeux", action="store_true")
     args = parser.parse_args()
 
@@ -92,6 +96,8 @@ def main() -> int:
 
     if args.rejouer:
         brutes = list(cache.rejouer())
+        requete_journalisee = {"mode": "rejeu_cache"}
+        cout_appels = 0  # un rejeu ne consomme rien : le rendement resterait fausse sinon
         print(f"Rejeu du cache : {len(brutes)} offres, aucun appel API consommé.")
     else:
         identifiant = os.environ.get("FT_CLIENT_ID")
@@ -115,13 +121,60 @@ def main() -> int:
             publiee_depuis=args.publiee_depuis,
         )
         brutes = client.collecter(requete, maximum=args.max)
+        requete_journalisee = {k: v for k, v in asdict(requete).items() if v is not None}
+        cout_appels = client.appels_consommes
         print(f"Collecte terminée : {client.appels_consommes} appel(s) API consommé(s).")
 
     offres, doublons = dedupliquer([depuis_reponse_api(b) for b in brutes])
     statistiques(offres, doublons)
 
+    if args.enregistrer:
+        code = enregistrer_en_base(offres, requete_journalisee, cout_appels)
+        if code:
+            return code
+
     print("\n  Le corpus brut est dans data/cache/. "
           "Relancer avec --rejouer pour retravailler sans quota.")
+    return 0
+
+
+def enregistrer_en_base(offres, requete_journalisee, cout_appels) -> int:
+    """Persiste le lot et journalise l'essai.
+
+    Le doublon intra-lot a déjà été filtré ; ce qui est compté ici est le
+    doublon face au corpus déjà en base, qui est l'information utile pour
+    régler la fréquence de collecte.
+    """
+    try:
+        import psycopg
+    except ImportError:
+        print("\n  psycopg absent : pip install 'psycopg[binary]'", file=sys.stderr)
+        return 1
+
+    try:
+        connexion = psycopg.connect(autocommit=True)
+    except Exception as erreur:
+        print(f"\n  Base injoignable : {erreur}\n"
+              "  Vérifier les variables PG* dans .env, et que la migration "
+              "db/migrations/001_schema_initial.sql a été appliquée.", file=sys.stderr)
+        return 1
+
+    with connexion:
+        depot = DepotOffres(connexion)
+        resultat = depot.enregistrer(offres)
+        depot.journaliser_essai(
+            requete=requete_journalisee,
+            nb_offres_recues=len(offres),
+            nb_offres_neuves=resultat.inserees,
+            cout_appels=cout_appels,
+        )
+        total = depot.compter()
+
+    print("\n  Enregistrement en base")
+    print(f"    nouvelles offres       {resultat.inserees:>5}")
+    print(f"    deja connues           {resultat.ignorees:>5}"
+          + (f"  ({resultat.taux_doublons:.1%})" if resultat.recues else ""))
+    print(f"    corpus total           {total:>5}")
     return 0
 
 
