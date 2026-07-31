@@ -5,7 +5,10 @@ chiffrée face à une référence par mots-clés.
 
 **Belva Samyra Yonta Kenne** — yontabelva@gmail.com
 
-> **État : cadrage terminé, développement non commencé.**
+[![Tests](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml/badge.svg)](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml)
+
+> **État : chaîne complète opérationnelle, de la collecte à l'évaluation chiffrée.**
+> Restent les deux agents — collecte adaptative et qualification.
 > Voir [`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md) et
 > [`docs/PLANNING.md`](docs/PLANNING.md).
 
@@ -37,21 +40,137 @@ l'approche sémantique.
 
 ## Pile technique
 
-Python 3.11 · PostgreSQL 16 + pgvector · sentence-transformers · FastAPI · Streamlit
+Python 3.11 – 3.13 · PostgreSQL 16 + pgvector · scikit-learn ou sentence-transformers ·
+FastAPI · Streamlit
+
+> **Version de Python.** Rester en 3.11, 3.12 ou 3.13. L'écosystème scientifique — numpy,
+> scikit-learn, PyTorch — publie ses binaires précompilés avec plusieurs mois de retard sur
+> chaque nouvelle version de Python. Sur 3.14, pip tente de compiler depuis les sources et
+> réclame une chaîne C complète, ce qui échoue dans la quasi-totalité des cas.
+>
+> Vérifier avec `python --version`. Si besoin, créer l'environnement avec une version
+> précise : `py -3.12 -m venv .venv` sous Windows, `python3.12 -m venv .venv` ailleurs.
 
 ## Installation
 
-```bash
-python -m venv .venv && source .venv/bin/activate   # Windows : .venv\Scripts\activate
-pip install -r requirements.txt
+Les dépendances sont séparées par usage, pour qu'un échec sur un composant optionnel
+n'empêche pas le reste de fonctionner.
 
-cp .env.example .env      # renseigner les identifiants France Travail
-createdb alternance
-psql -d alternance -f db/migrations/001_schema_initial.sql
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows : .venv\Scripts\activate
+
+pip install -r requirements.txt        # noyau : collecte, base, recherche
+pip install -r requirements-dev.txt    # tests
+pip install -r requirements-ml.txt     # encodage vectoriel
+pip install -r requirements-api.txt    # service HTTP et interface (facultatif)
 ```
 
+### Base de données
+
+Le projet a besoin de PostgreSQL **avec l'extension pgvector**. Celle-ci n'est pas livrée
+avec PostgreSQL, et sa compilation sous Windows réclame les outils Microsoft Visual C++ —
+environ 2 Go d'outillage pour quelques centaines de kilooctets d'extension.
+
+Le conteneur fourni l'embarque déjà :
+
+```bash
+docker compose up -d          # démarre PostgreSQL 16 + pgvector sur le port 5433
+docker compose logs -f base   # suivre le démarrage ; Ctrl-C pour quitter les logs
+```
+
+Le port hôte est **5433**, pas 5432 : un PostgreSQL local occupe souvent déjà 5432, et
+faire cohabiter deux serveurs sur le même port produit une erreur dont la cause n'est pas
+évidente. Le conteneur s'installe donc à côté plutôt qu'à la place.
+
+Les données persistent dans un volume nommé. `docker compose down` arrête le conteneur en
+les conservant ; `docker compose down -v` repart réellement de zéro.
+
+Puis appliquer les migrations — le script diagnostique chaque étape et s'arrête au premier
+problème en indiquant quoi faire :
+
+```bash
+cp .env.example .env      # vérifier PGPORT=5433 et PGPASSWORD=alternance
+python scripts/initialiser.py --creer
+```
+
+## Premier essai, sans identifiants d'API
+
+Un corpus de démonstration permet d'éprouver la chaîne complète avant d'avoir accès à
+l'API :
+
+```bash
+python scripts/corpus_demo.py --vider
+python scripts/rechercher.py -q "analyse de donnees" --comparer
+python scripts/rechercher.py -q "analyse de donnees" \
+       --alternance --niveau-max 3 --departements 90,25
+```
+
+`corpus_demo.py` encode les offres qu'il insère. Après une collecte réelle, l'encodage est une
+étape à part, parce qu'elle est de loin la plus longue :
+
+```bash
+python scripts/indexer.py            # encode les offres sans vecteur, reprend où il s'arrête
+```
+
+## Interface web
+
+```bash
+python scripts/servir.py             # http://127.0.0.1:8000
+```
+
+Une page de recherche et l'API sont servies par le même processus. `/sante` indique quel encodeur
+est chargé et sur combien d'offres portent les résultats — information nécessaire pour les
+interpréter, puisque le repli lexical et le modèle neuronal ne donnent pas les mêmes scores.
+
+Les trois systèmes comparés restent accessibles depuis l'API :
+
+```bash
+curl 'http://127.0.0.1:8000/recherche?q=analyse+de+donnees&systeme=S2&k=5'
+curl 'http://127.0.0.1:8000/comparer?q=analyse+de+donnees'
+```
+
+## Annotation à l'aveugle
+
+`http://127.0.0.1:8000/annotation` — c'est ici que se construit la référence sur laquelle
+reposeront toutes les mesures.
+
+Les résultats des trois systèmes sont fusionnés, dédoublonnés et mélangés **côté serveur**. La
+réponse envoyée au navigateur ne contient ni nom de système, ni score, ni rang : rien ne permet
+de deviner qui a proposé quoi, et le jugement ne peut donc pas être influencé par la provenance.
+Laisser le navigateur mélanger aurait paru équivalent, mais la provenance aurait alors voyagé
+dans la charge utile — lisible dans l'inspecteur réseau, et présente dans les données.
+
+L'ordre est tiré d'une graine dérivée de la requête, donc **identique d'une session à l'autre**.
+Recharger ne redistribue pas les offres : sans cela, le biais de position ne pourrait plus être
+écarté comme explication d'un écart entre systèmes.
+
+| Touche | Effet |
+|---|---|
+| `P` | pertinente |
+| `N` | non pertinente |
+| `↵` | passer — laisse l'offre en attente |
+| `←` `→` | naviguer, pour revenir sur un jugement |
+
+`Passer` n'est pas « non pertinente » : ne pas savoir juger n'est pas juger négativement, et
+confondre les deux transformerait l'indécision en verdict. Un jugement se corrige à tout moment —
+les critères s'affinent en annotant, et figer une erreur commise avant d'avoir vu l'ensemble du
+lot dégraderait la référence.
+
+La provenance n'est volontairement **pas** stockée : les listes ordonnées de chaque système se
+recalculent en rejouant la recherche, seul le jugement humain est irremplaçable. Ne conserver que
+lui évite qu'une annotation devienne fausse le jour où le classement change.
+
+## Collecte réelle
+
 Les identifiants s'obtiennent gratuitement sur [francetravail.io](https://francetravail.io) :
-créer une application, activer l'API « Offres d'emploi v2 ».
+créer une application, activer l'API « Offres d'emploi v2 », puis les reporter dans `.env`.
+
+```bash
+python scripts/collecter.py --mots-cles "alternance data" --publiee-depuis 31 \
+       --max 300 --enregistrer
+python scripts/collecter.py --rejouer      # retravaille le cache, sans consommer de quota
+```
 
 ## Structure
 
@@ -59,13 +178,95 @@ créer une application, activer l'API « Offres d'emploi v2 ».
 src/collecte/     client API, normalisation, déduplication
 src/indexation/   encodage vectoriel, gestion de l'index
 src/recherche/    recherche sémantique, filtres, classement
-src/agents/       agent de veille (politique), agent de qualification
+src/evaluation/   métriques de classement (precision@k, NDCG, MRR)
+src/api/          service HTTP et page de recherche
+src/agents/       (vide) agent de veille et agent de qualification — jalons J14 et J15
 db/migrations/    schéma versionné
 data/cache/       réponses API brutes — permet de rejouer sans consommer de quota
 data/annotations/ jeu annoté, versionné avec le code
 tests/            pytest, en priorité sur la déduplication et les métriques
 docs/             cahier des charges, planning, rapport d'évaluation
 ```
+
+`src/stockage_vectoriel.py` mérite une mention à part : il isole les différences SQL entre
+pgvector et le repli en tableau natif. Sans lui, les requêtes codent l'un des deux en dur et
+l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est produit.
+
+## Tests
+
+```bash
+pytest -m "not integration"      # 427 tests, sans base ni modèle — quelques secondes
+```
+
+Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe
+quel SQL, y compris invalide : elle ne peut donc pas détecter qu'une requête est fausse. C'est ce
+qui avait laissé passer une migration de repli inutilisable, invisible en test unitaire.
+
+```bash
+pytest -m integration                                          # base déjà configurée
+python scripts/base_ephemere.py -- pytest -m integration       # base jetable, sans Docker
+python scripts/base_ephemere.py --sans-pgvector -- pytest -m integration
+```
+
+`base_ephemere.py` démarre un PostgreSQL temporaire (`pip install pgserver`, sans droits
+administrateur) et l'efface ensuite. Il ne remplace pas la base du projet, qui reste celle de
+`compose.yml` ; il sert à ce que les tests d'intégration restent lançables sans installation.
+
+L'option `--sans-pgvector` est la plus utile : elle reproduit une base où l'extension ne peut pas
+être installée, donc le **chemin de repli** — exactement la configuration où le défaut passé était
+invisible. Les deux modes doivent produire des scores identiques.
+
+### Intégration continue
+
+`.github/workflows/tests.yml` lance quatre travaux à chaque poussée :
+
+| Travail | Ce qu'il vérifie |
+|---|---|
+| `unitaires` | la suite sur Python 3.11, 3.12 et 3.13 |
+| `integration` | le parcours complet sur `pgvector/pgvector:pg16` **et** `postgres:16` |
+| `qualite` | `ruff check` et `ruff format --check` |
+| `migrations` | les migrations s'appliquent **et** se rejouent sans erreur |
+
+Le travail `integration` est celui qui compte : sa matrice exerce les deux dialectes vectoriels à
+chaque commit, et une étape **échoue** si la base ne correspond pas au dialecte annoncé. Sans ce
+garde-fou, les deux entrées pourraient un jour mesurer la même chose sans que rien ne le signale —
+une matrice qui ne teste qu'une variante inspire une confiance qu'elle ne mérite pas.
+
+## Évaluation
+
+Une fois quelques requêtes annotées, la comparaison se calcule :
+
+```bash
+python scripts/evaluer.py                          # S0 et S1
+python scripts/evaluer.py --alternance --niveau-max 5   # ajoute S2
+python scripts/evaluer.py --detail                 # requête par requête
+python scripts/evaluer.py --rapport                # écrit docs/EVALUATION.md
+```
+
+**S2 n'existe que si des contraintes sont fournies** : sans elles, il n'a rien à appliquer et se
+confond avec S1. Le script le signale au lieu de le laisser disparaître silencieusement du
+tableau, et le rapport ne liste que les systèmes réellement mesurés.
+
+L'écart à la référence est donné en **valeur absolue** quand S0 est trop bas pour qu'un
+pourcentage veuille dire quelque chose. Passer de 0,02 à 0,33 en précision est un fait ; l'annoncer
+comme « +1500 % » se lit comme un facteur quinze alors que cela ne traduit qu'une référence qui
+n'a presque rien trouvé.
+
+Deux décisions de méthode gouvernent ces chiffres.
+
+Les requêtes dont aucune offre n'a été jugée pertinente sont **écartées** plutôt que comptées à
+zéro : les inclure ferait baisser tous les systèmes de la même façon et ne mesurerait que
+l'incomplétude de l'annotation, pas leur qualité respective.
+
+Les offres non jugées comptent comme **non pertinentes**, faute de mieux — c'est la convention en
+recherche d'information. Elle n'est valide que si l'annotation couvre ce que les systèmes
+remontent, d'où le refus d'évaluer plus profond que le lot annoté : au-delà, un système serait
+pénalisé pour avoir proposé des offres que personne n'a regardées. La colonne « couverture »
+donne la part de résultats effectivement jugés ; basse, elle invalide la mesure plus sûrement
+qu'un mauvais score.
+
+Le rapport est produit **y compris si les résultats sont défavorables** à l'approche sémantique.
+Une comparaison dont on ne publierait que les issues favorables ne mesure rien.
 
 ## Périmètre exclu, et pourquoi
 

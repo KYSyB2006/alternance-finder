@@ -111,13 +111,31 @@ l'affichage. De même, l'index reste interrogeable si la collecte est en panne.
 | Brique | Choix | Motif |
 |---|---|---|
 | Langage | Python 3.11+ | Écosystème ML incontournable ; c'est la compétence à acquérir |
-| Base de données | PostgreSQL 16 | Tu maîtrises déjà SQL ; `pgvector` évite d'ajouter une base vectorielle séparée |
-| Vecteurs | Extension `pgvector` | Un seul système à administrer plutôt que Postgres + Qdrant |
+| Base de données | PostgreSQL 14+ | Tu maîtrises déjà SQL ; une seule base à administrer plutôt que Postgres + Qdrant |
+| Vecteurs | `pgvector` si disponible, sinon tableau natif | Voir la note ci-dessous : l'extension est un optimum, pas un prérequis |
 | Encodage | `sentence-transformers`, modèle multilingue | Fonctionne en local, gratuit, reproductible, pas de dépendance à une API payante |
 | API web | FastAPI | Léger, documentation automatique, adapté à un service de recherche |
 | Interface | Streamlit | Une interface correcte en quelques centaines de lignes ; le front n'est pas le sujet |
 | Planification | `cron` ou APScheduler | Suffisant pour une collecte horaire |
 | Tests | `pytest` | Nécessaire sur la déduplication et le calcul des métriques |
+
+**Sur pgvector.** L'extension apporte un index HNSW qui rend la recherche des
+plus proches voisins sous-linéaire. Elle n'est cependant pas livrée avec
+PostgreSQL et, sous Windows, sa compilation réclame les outils Microsoft Visual
+C++ — plusieurs gigaoctets d'outillage pour quelques centaines de kilooctets.
+
+Le projet fonctionne donc dans les deux cas. Sans l'extension, les vecteurs sont
+stockés en tableau `double precision[]` et la similarité calculée par produit
+scalaire — ce qui est exact puisque les vecteurs sont normalisés. Le module
+`stockage_vectoriel` détecte le mode depuis le schéma et adapte le SQL ; le
+reste du code est identique, ce qu'un test vérifie en comparant les résultats
+des deux modes.
+
+Ce que le repli coûte : la comparaison devient exhaustive, sans index. Le temps
+de réponse croît linéairement avec le corpus. À quelques milliers d'offres la
+différence est imperceptible ; au-delà de quelques dizaines de milliers, elle se
+voit. C'est pourquoi pgvector, via le conteneur Docker fourni, reste
+recommandé — mais son absence ne bloque plus l'installation.
 
 **Choix du modèle d'encodage.** Un modèle multilingue exécuté localement (famille
 `paraphrase-multilingual-MiniLM` ou équivalent) plutôt qu'une API d'encodage payante : les offres
