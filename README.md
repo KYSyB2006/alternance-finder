@@ -246,7 +246,7 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 504 tests, sans base ni modèle — quelques secondes
+pytest -m "not integration"      # 520 tests, sans base ni modèle — quelques secondes
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe
