@@ -177,14 +177,159 @@ OFFRES = [
 ]
 
 
-def construire() -> list[dict]:
+# ─────────────────────────────────────────────────────────────────────────────
+# Volume généré, par-dessus le corpus écrit à la main.
+#
+# Les quinze offres ci-dessus portent les cas qui comptent : republications à
+# dédupliquer, offres hors alternance, métiers sans rapport, champs manquants.
+# Elles restent la partie pédagogique et ne sont jamais remplacées.
+#
+# Mais quinze offres ne suffisent pas à éprouver le reste. Une requête n'y
+# remonte que trois résultats, l'agent de veille n'a rien à arbitrer, et le
+# lot d'annotation est trop court pour que les métriques veuillent dire quoi
+# que ce soit. D'où ce complément, dont le seul rôle est le volume.
+#
+# Il ne remplace pas des données réelles et ne prétend pas le faire : les
+# formulations y sont recombinées, donc plus régulières que dans de vraies
+# annonces. Un écart mesuré sur ce corpus ne dit rien de ce qu'on obtiendrait
+# sur France Travail.
+# ─────────────────────────────────────────────────────────────────────────────
+
+_FAMILLES = [
+    (
+        "Data Analyst",
+        "M1403",
+        [
+            "analyse des donnees commerciales",
+            "construction de tableaux de bord",
+            "fiabilisation des indicateurs de pilotage",
+        ],
+    ),
+    (
+        "Charge d'etudes statistiques",
+        "M1403",
+        ["etudes statistiques sectorielles", "traitement d'enquetes", "analyses de cohortes"],
+    ),
+    (
+        "Developpeur Business Intelligence",
+        "M1805",
+        ["developpement de flux ETL", "modelisation d'entrepot de donnees"],
+    ),
+    (
+        "Developpeur Python",
+        "M1805",
+        ["developpement d'applications metier", "automatisation de traitements"],
+    ),
+    (
+        "Ingenieur Machine Learning",
+        "M1805",
+        ["mise en production de modeles", "industrialisation d'algorithmes"],
+    ),
+    (
+        "Assistant qualite des donnees",
+        "M1403",
+        ["controle de coherence des referentiels", "detection d'anomalies"],
+    ),
+    ("Charge d'etudes marketing", "M1704", ["etudes de marche", "analyse du comportement client"]),
+    ("Assistant controle de gestion", "M1204", ["suivi budgetaire", "elaboration du reporting"]),
+    (
+        "Technicien support informatique",
+        "I1401",
+        ["assistance aux utilisateurs", "maintenance du parc"],
+    ),
+    ("Chef de projet digital", "M1806", ["pilotage de projets web", "coordination des equipes"]),
+]
+
+_LIEUX = [
+    ("90 - BELFORT", "90000"),
+    ("25 - BESANCON", "25000"),
+    ("25 - MONTBELIARD", "25200"),
+    ("21 - DIJON", "21000"),
+    ("70 - VESOUL", "70000"),
+    ("68 - MULHOUSE", "68100"),
+    ("69 - LYON 03", "69003"),
+    ("75 - PARIS 12", "75012"),
+    ("67 - STRASBOURG", "67000"),
+]
+
+_ENTREPRISES = [
+    "Groupe Alpha",
+    "Beta Solutions",
+    "Gamma Industries",
+    "Delta Conseil",
+    "Epsilon Tech",
+    "Zeta Industries",
+    "Eta Numerique",
+    "Theta Services",
+    "Iota Data",
+    "Kappa Groupe",
+    "Lambda Systemes",
+    "Mu Consulting",
+    "Nu Digital",
+    "Xi Analytics",
+    "Omicron SA",
+]
+
+_RYTHMES = [
+    ("contrat d'apprentissage de 24 mois", "Alternance"),
+    ("contrat de professionnalisation de 12 mois", "Alternance"),
+    ("contrat d'apprentissage de 12 mois", "Apprentissage"),
+    ("contrat de professionnalisation de 24 mois", "Contrat pro"),
+]
+
+
+def generer(nombre: int, graine: int = 20260731) -> list[tuple]:
+    """Complète le corpus jusqu'au volume demandé.
+
+    Déterministe : une même graine produit le même corpus, sans quoi deux
+    exécutions donneraient des mesures différentes sans que le code ait changé.
+
+    Un tiers des offres omet volontairement le niveau requis, et un dixième la
+    description entière. Ce n'est pas de la négligence : les annonces réelles
+    sont souvent incomplètes, et c'est précisément ce qui doit déclencher
+    l'abstention de l'agent de qualification. Un corpus trop propre le ferait
+    paraître plus décidé qu'il ne le sera.
+    """
+    import random
+
+    rng = random.Random(graine)
+    offres = []
+    for i in range(nombre):
+        metier, rome, taches = _FAMILLES[i % len(_FAMILLES)]
+        lieu, _ = _LIEUX[rng.randrange(len(_LIEUX))]
+        entreprise = _ENTREPRISES[rng.randrange(len(_ENTREPRISES))]
+        contrat_texte, prefixe = _RYTHMES[rng.randrange(len(_RYTHMES))]
+        tache = taches[rng.randrange(len(taches))]
+
+        intitule = f"{prefixe} {metier} (H/F)"
+        # Distinguer les homonymes : sans cela, deux offres du meme metier chez
+        # la meme entreprise dans la meme ville seraient dedupliquees, et le
+        # volume demande ne serait jamais atteint.
+        if i >= len(_FAMILLES):
+            intitule = f"{prefixe} {metier} - ref {i:03d} (H/F)"
+
+        if rng.random() < 0.10:
+            description = None
+        else:
+            morceaux = [f"Dans le cadre d'un {contrat_texte}, vous participerez a {tache}."]
+            if rng.random() > 0.33:
+                morceaux.append(f"Profil Bac+{rng.choice([2, 3, 3, 5])} recherche.")
+            morceaux.append("Rejoignez une equipe dynamique au sein d'une structure en croissance.")
+            description = " ".join(morceaux)
+
+        offres.append((intitule, description, lieu, rome, "CDD", entreprise))
+    return offres
+
+
+def construire(supplement: int = 0) -> list[dict]:
     brutes = []
-    for i, (intitule, description, lieu, rome, contrat, entreprise) in enumerate(OFFRES):
+    toutes = OFFRES + (generer(supplement) if supplement > 0 else [])
+    for i, (intitule, description, lieu, rome, contrat, entreprise) in enumerate(toutes):
         brutes.append(
             {
                 "id": f"DEMO{i:03d}",
                 "intitule": intitule,
-                "description": f"<p>{description}</p>",
+                "description": f"<p>{description}</p>" if description else None,
                 "dateCreation": f"2026-07-{(i % 28) + 1:02d}T09:00:00.000Z",
                 "romeCode": rome,
                 "typeContrat": contrat,
@@ -204,6 +349,13 @@ def main() -> int:
     )
     parser.add_argument(
         "--sans-encodage", action="store_true", help="insere sans calculer les vecteurs"
+    )
+    parser.add_argument(
+        "--volume",
+        type=int,
+        default=0,
+        metavar="N",
+        help="ajoute N offres generees au corpus ecrit a la main (defaut : 0)",
     )
     args = parser.parse_args()
 
@@ -233,10 +385,10 @@ def main() -> int:
                 curseur.execute("TRUNCATE offre RESTART IDENTITY CASCADE")
             print("Base videe.")
 
-        offres, doublons = dedupliquer([depuis_reponse_api(b) for b in construire()])
+        offres, doublons = dedupliquer([depuis_reponse_api(b) for b in construire(args.volume)])
         resultat = depot.enregistrer(offres)
 
-        print(f"\n  Offres proposees   : {len(OFFRES)}")
+        print(f"\n  Offres proposees   : {len(OFFRES) + args.volume}")
         print(f"  Doublons intra-lot : {doublons}")
         print(f"  Inserees           : {resultat.inserees}")
         print(f"  Deja connues       : {resultat.ignorees}")

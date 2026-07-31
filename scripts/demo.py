@@ -50,6 +50,12 @@ def principal() -> int:
     analyseur = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     analyseur.add_argument("--port", type=int, default=8000)
     analyseur.add_argument(
+        "--volume",
+        type=int,
+        default=200,
+        help="offres generees ajoutees au corpus ecrit a la main (defaut : %(default)s)",
+    )
+    analyseur.add_argument(
         "--sans-service",
         action="store_true",
         help="prepare les donnees sans lancer le serveur",
@@ -58,7 +64,10 @@ def principal() -> int:
 
     etapes = [
         ("Base et migrations", ["scripts/initialiser.py", "--creer"]),
-        ("Corpus de demonstration", ["scripts/corpus_demo.py", "--vider"]),
+        (
+            "Corpus de demonstration",
+            ["scripts/corpus_demo.py", "--vider", "--volume", str(arguments.volume)],
+        ),
         ("Indexation des offres", ["scripts/indexer.py"]),
     ]
 

@@ -120,11 +120,23 @@ Un corpus de démonstration permet d'éprouver la chaîne complète avant d'avoi
 l'API :
 
 ```bash
-python scripts/corpus_demo.py --vider
+python scripts/corpus_demo.py --vider                 # 15 offres ecrites a la main
+python scripts/corpus_demo.py --vider --volume 200    # + 200 generees, pour du volume
 python scripts/rechercher.py -q "analyse de donnees" --comparer
 python scripts/rechercher.py -q "analyse de donnees" \
        --alternance --niveau-max 3 --departements 90,25
 ```
+
+Les quinze offres écrites à la main portent les cas qui comptent : republications à dédupliquer,
+offres hors alternance, métiers sans rapport, champs manquants. `--volume` ajoute des offres
+recombinées par-dessus, dont le seul rôle est le volume — quinze offres ne suffisent ni à remplir
+un lot d'annotation, ni à donner à l'agent de veille quelque chose à arbitrer. Un dixième d'entre
+elles n'a aucune description et un tiers omet le niveau, parce que les annonces réelles sont
+souvent incomplètes et que c'est ce qui doit déclencher l'abstention.
+
+Ces offres générées ne remplacent pas des données réelles et ne le prétendent pas : leurs
+formulations sont plus régulières que de vraies annonces, et un écart mesuré dessus ne dit rien
+de ce qu'on obtiendrait sur France Travail.
 
 `corpus_demo.py` encode les offres qu'il insère. Après une collecte réelle, l'encodage est une
 étape à part, parce qu'elle est de loin la plus longue :
