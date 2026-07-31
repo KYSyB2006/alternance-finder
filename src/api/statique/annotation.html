@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Annotation à l'aveugle</title>
+<style>
+  :root{
+    --bg:#fafbfd; --surface:#fff; --surface-2:#f5f7fb;
+    --border:#e4e9f2; --border-fort:#cfd8e6;
+    --texte:#0a0e1a; --texte-doux:#4b5566; --texte-pale:#727d90;
+    --bleu:#1552e0; --bleu-clair:#eef3ff; --bleu-bord:#c9dbff;
+    --vert:#0d6f46; --vert-clair:#ecfaf3; --vert-bord:#a8dcc2;
+    --rouge:#b42318; --rouge-clair:#fef3f2; --rouge-bord:#f5c9c4;
+    --ambre:#a8560a; --ambre-clair:#fff7ee; --ambre-bord:#f2e0c6;
+    --mono:'JetBrains Mono','SFMono-Regular',Consolas,monospace;
+    --sans:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;
+    --ombre:0 1px 2px rgba(10,14,26,.04),0 2px 8px -2px rgba(10,14,26,.06);
+    --ombre-forte:0 18px 44px -20px rgba(10,14,26,.3);
+    --r:14px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#070a11; --surface:#0e131d; --surface-2:#141a26;
+      --border:#1b2230; --border-fort:#2b3343;
+      --texte:#f1f4fa; --texte-doux:#9aa4b6; --texte-pale:#6d7686;
+      --bleu:#5b9dff; --bleu-clair:#101d33; --bleu-bord:#254069;
+      --vert:#4ade80; --vert-clair:#0c1f15; --vert-bord:#1d3d2b;
+      --rouge:#ff8a80; --rouge-clair:#22110f; --rouge-bord:#4a201c;
+      --ambre:#f0b45f; --ambre-clair:#191307; --ambre-bord:#3c2f17;
+      --ombre-forte:0 18px 44px -20px rgba(0,0,0,.8);
+    }
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;background:var(--bg);color:var(--texte);
+    font-family:var(--sans);line-height:1.55;-webkit-font-smoothing:antialiased;
+  }
+  .cadre{max-width:760px;margin:0 auto;padding:0 22px;}
+
+  header{padding:30px 0 20px;}
+  .barre-haut{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;}
+  h1{margin:0 0 4px;font-size:23px;font-weight:800;letter-spacing:-.6px;}
+  .sous-titre{margin:0;color:var(--texte-doux);font-size:13.5px;max-width:60ch;}
+  .retour{
+    display:inline-flex;align-items:center;gap:7px;flex-shrink:0;
+    padding:8px 14px;border:1px solid var(--border-fort);border-radius:999px;
+    background:var(--surface);color:var(--texte-doux);
+    font-size:13px;font-weight:600;text-decoration:none;transition:all .18s;
+  }
+  .retour:hover{border-color:var(--bleu);color:var(--bleu);}
+
+  .avis{
+    display:flex;gap:11px;margin:20px 0 0;padding:13px 16px;
+    background:var(--bleu-clair);border:1px solid var(--bleu-bord);
+    border-radius:var(--r);font-size:13px;color:var(--texte-doux);line-height:1.5;
+  }
+  .avis svg{flex-shrink:0;width:17px;height:17px;color:var(--bleu);margin-top:1px;}
+  .avis b{color:var(--texte);}
+
+  /* ── Choix de requête ──────────────────────────────────────────────────── */
+  .recherche{display:flex;gap:9px;margin:22px 0 10px;}
+  input[type=text]{
+    flex:1;padding:13px 16px;font-size:15px;font-family:inherit;
+    background:var(--surface);color:var(--texte);
+    border:1px solid var(--border-fort);border-radius:12px;
+    transition:border-color .18s, box-shadow .18s;
+  }
+  input[type=text]:focus{outline:none;border-color:var(--bleu);box-shadow:0 0 0 3.5px var(--bleu-clair);}
+  button.principal{
+    padding:0 22px;background:var(--texte);color:var(--bg);border:none;border-radius:12px;
+    font-size:14.5px;font-weight:650;font-family:inherit;cursor:pointer;
+    transition:opacity .18s, transform .1s;white-space:nowrap;
+  }
+  button.principal:hover{opacity:.86;}
+  button.principal:active{transform:scale(.98);}
+  button.principal:disabled{opacity:.45;cursor:not-allowed;}
+
+  .reprises{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}
+  .reprise{
+    display:inline-flex;align-items:center;gap:7px;
+    padding:5px 12px;border-radius:999px;border:1px dashed var(--border-fort);
+    background:transparent;color:var(--texte-doux);
+    font-size:12.5px;font-family:inherit;cursor:pointer;transition:all .16s;
+  }
+  .reprise:hover{border-style:solid;border-color:var(--bleu);color:var(--bleu);background:var(--bleu-clair);}
+  .reprise .compte{font-family:var(--mono);font-size:11px;opacity:.75;}
+
+  /* ── Progression ───────────────────────────────────────────────────────── */
+  .progression{margin:24px 0 16px;}
+  .barre{height:5px;border-radius:3px;background:var(--border);overflow:hidden;}
+  .barre span{
+    display:block;height:100%;background:var(--bleu);border-radius:3px;
+    transition:width .4s cubic-bezier(.2,.8,.2,1);
+  }
+  .chiffres{
+    display:flex;justify-content:space-between;align-items:baseline;
+    margin-top:9px;font-size:12.5px;color:var(--texte-pale);
+  }
+  .chiffres b{font-family:var(--mono);color:var(--texte-doux);}
+
+  /* ── Carte de jugement ─────────────────────────────────────────────────── */
+  .carte{
+    padding:30px 28px;background:var(--surface);
+    border:1px solid var(--border);border-radius:var(--r);
+    box-shadow:var(--ombre-forte);animation:entre .3s ease both;
+  }
+  .carte .position{
+    font-family:var(--mono);font-size:11px;color:var(--texte-pale);
+    letter-spacing:.4px;margin-bottom:12px;
+  }
+  .carte h2{margin:0 0 8px;font-size:20px;font-weight:700;letter-spacing:-.4px;line-height:1.35;}
+  .carte .lieu{font-size:14px;color:var(--texte-doux);margin:0 0 22px;}
+  .carte .lieu .sep{opacity:.4;margin:0 6px;}
+
+  .question{
+    font-size:13.5px;color:var(--texte-doux);margin:0 0 14px;
+    padding-top:18px;border-top:1px solid var(--border);
+  }
+  .question b{color:var(--texte);}
+
+  .choix{display:flex;gap:9px;flex-wrap:wrap;}
+  .choix button{
+    flex:1;min-width:130px;padding:13px 16px;
+    border-radius:11px;border:1.5px solid var(--border-fort);
+    background:var(--surface);color:var(--texte);
+    font-size:14px;font-weight:650;font-family:inherit;cursor:pointer;
+    transition:all .16s;display:flex;align-items:center;justify-content:center;gap:9px;
+  }
+  .choix button:hover{transform:translateY(-1px);}
+  .choix .oui:hover,.choix .oui.actif{background:var(--vert-clair);border-color:var(--vert);color:var(--vert);}
+  .choix .non:hover,.choix .non.actif{background:var(--rouge-clair);border-color:var(--rouge);color:var(--rouge);}
+  .choix .passer{flex:0 0 auto;min-width:0;padding:13px 18px;font-weight:600;color:var(--texte-pale);}
+  .choix .passer:hover{color:var(--texte-doux);border-color:var(--border-fort);}
+  .touche{
+    font-family:var(--mono);font-size:10.5px;font-weight:700;
+    padding:2px 6px;border-radius:5px;background:var(--surface-2);
+    border:1px solid var(--border);color:var(--texte-pale);
+  }
+
+  .deja{
+    margin-top:16px;padding:9px 13px;border-radius:10px;font-size:12.5px;
+    background:var(--ambre-clair);border:1px solid var(--ambre-bord);color:var(--ambre);
+  }
+
+  .navigation{
+    display:flex;justify-content:space-between;align-items:center;
+    margin-top:16px;font-size:12.5px;
+  }
+  .navigation button{
+    padding:7px 13px;border-radius:9px;border:1px solid var(--border);
+    background:var(--surface);color:var(--texte-doux);
+    font-size:12.5px;font-family:inherit;cursor:pointer;transition:all .16s;
+  }
+  .navigation button:hover:not(:disabled){border-color:var(--border-fort);color:var(--texte);}
+  .navigation button:disabled{opacity:.35;cursor:not-allowed;}
+
+  /* ── États ─────────────────────────────────────────────────────────────── */
+  .vide,.erreur,.fini{
+    padding:30px 22px;border-radius:var(--r);text-align:center;
+    font-size:13.5px;border:1px dashed var(--border-fort);color:var(--texte-pale);
+  }
+  .erreur{background:var(--rouge-clair);border-color:var(--rouge);color:var(--rouge);border-style:solid;text-align:left;}
+  .erreur b{display:block;margin-bottom:4px;font-size:14px;}
+  .fini{
+    background:var(--vert-clair);border-color:var(--vert-bord);border-style:solid;color:var(--texte);
+  }
+  .fini h2{margin:0 0 7px;font-size:18px;color:var(--vert);}
+  .fini p{margin:0 0 16px;color:var(--texte-doux);font-size:13.5px;}
+  .fini .recap{
+    display:inline-flex;gap:20px;padding:12px 20px;margin-bottom:16px;
+    background:var(--surface);border:1px solid var(--border);border-radius:11px;
+  }
+  .fini .recap div{text-align:center;}
+  .fini .recap b{display:block;font-family:var(--mono);font-size:19px;color:var(--texte);}
+  .fini .recap span{font-size:11.5px;color:var(--texte-pale);}
+
+  @keyframes entre{from{opacity:0;transform:translateY(9px) scale(.995);}to{opacity:1;transform:none;}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+
+  footer{
+    margin:40px 0 30px;padding-top:18px;border-top:1px solid var(--border);
+    font-size:12.5px;color:var(--texte-pale);
+  }
+  footer code{font-family:var(--mono);font-size:11.5px;background:var(--surface-2);padding:2px 6px;border-radius:5px;}
+
+  @media (max-width:560px){
+    .recherche{flex-direction:column;}
+    button.principal{padding:13px;}
+    .choix{flex-direction:column;}
+    .choix .passer{width:100%;}
+  }
+</style>
+</head>
+<body>
+<div class="cadre">
+
+  <header>
+    <div class="barre-haut">
+      <div>
+        <h1>Annotation à l'aveugle</h1>
+        <p class="sous-titre">
+          Juger la pertinence des offres sans savoir quel système les a proposées.
+          C'est ce jeu de jugements qui servira de référence à toutes les mesures.
+        </p>
+      </div>
+      <a class="retour" href="/">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+          <path d="M19 12H5M12 19l-7-7 7-7"/>
+        </svg>
+        Recherche
+      </a>
+    </div>
+
+    <div class="avis">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>
+      </svg>
+      <div>
+        <b>La provenance n'est pas envoyée au navigateur.</b>
+        Les résultats des trois systèmes sont fusionnés et mélangés côté serveur : l'ordre
+        d'affichage ne dit rien de qui a proposé quoi. Il est donc inutile d'essayer de
+        deviner — et impossible de biaiser le jugement sans le vouloir.
+      </div>
+    </div>
+  </header>
+
+  <div class="recherche">
+    <input type="text" id="requete" placeholder="Requête à annoter — ex. analyse de données"
+           autocomplete="off" spellcheck="false">
+    <button class="principal" id="charger">Charger le lot</button>
+  </div>
+  <div class="reprises" id="reprises"></div>
+
+  <div id="sortie"></div>
+
+  <footer>
+    Un jugement se corrige : revenir en arrière remplace le précédent.
+    <code>Passer</code> laisse l'offre en attente plutôt que de la compter comme non pertinente —
+    ne pas savoir juger n'est pas juger négativement.
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const sortie = $("sortie");
+
+  let lot = [];        // offres du lot courant, ordre fixe
+  let index = 0;       // position dans le lot
+  let requete = "";
+  let envoiEnCours = false;
+
+  function echapper(t){
+    const d = document.createElement("div");
+    d.textContent = t == null ? "" : String(t);
+    return d.innerHTML;
+  }
+
+  function erreur(titre, detail){
+    sortie.innerHTML = `<div class="erreur"><b>${echapper(titre)}</b>${echapper(detail)}</div>`;
+  }
+
+  async function lireErreur(reponse){
+    try {
+      const c = await reponse.json();
+      return c.detail ? (typeof c.detail === "string" ? c.detail : JSON.stringify(c.detail))
+                      : "HTTP " + reponse.status;
+    } catch { return "HTTP " + reponse.status; }
+  }
+
+  /* ── Chargement du lot ───────────────────────────────────────────────── */
+
+  async function charger(q){
+    q = (q || $("requete").value).trim();
+    if (!q) return;
+    requete = q;
+    $("requete").value = q;
+    $("charger").disabled = true;
+    sortie.innerHTML = '<div class="vide">Constitution du lot…</div>';
+
+    try {
+      const r = await fetch("/annotation/lot?q=" + encodeURIComponent(q));
+      if (!r.ok) throw new Error(await lireErreur(r));
+      const corps = await r.json();
+      lot = corps.offres;
+      if (!lot.length){
+        sortie.innerHTML = '<div class="vide">Aucun résultat pour cette requête : '
+                         + 'il n\'y a rien à juger. Essayer une autre formulation.</div>';
+        return;
+      }
+      // Reprendre a la premiere offre non jugee plutot qu'au debut : sinon
+      // reprendre une session interrompue impose de repasser sur tout.
+      const premiere = lot.findIndex(o => o.deja_juge === null);
+      index = premiere === -1 ? 0 : premiere;
+      afficher();
+    } catch (e){
+      erreur("Impossible de charger le lot", e.message);
+    } finally {
+      $("charger").disabled = false;
+    }
+  }
+
+  /* ── Affichage ───────────────────────────────────────────────────────── */
+
+  function progression(){
+    const jugees = lot.filter(o => o.deja_juge !== null).length;
+    const pc = lot.length ? Math.round(jugees / lot.length * 100) : 0;
+    return `<div class="progression">
+      <div class="barre"><span style="width:${pc}%"></span></div>
+      <div class="chiffres">
+        <span><b>${jugees}</b> / ${lot.length} jugées</span>
+        <span><b>${lot.filter(o => o.deja_juge === true).length}</b> retenues comme pertinentes</span>
+      </div>
+    </div>`;
+  }
+
+  function afficher(){
+    if (index >= lot.length){ terminer(); return; }
+    const o = lot[index];
+    const lieu = [o.entreprise, o.commune].filter(Boolean)
+      .map(echapper).join('<span class="sep">·</span>');
+
+    sortie.innerHTML = progression() + `
+      <div class="carte">
+        <div class="position">OFFRE ${index + 1} SUR ${lot.length}</div>
+        <h2>${echapper(o.intitule)}</h2>
+        <p class="lieu">${lieu || "lieu et entreprise non précisés"}</p>
+
+        <p class="question">
+          Cette offre correspond-elle à <b>« ${echapper(requete)} »</b> ?
+        </p>
+        <div class="choix">
+          <button class="oui ${o.deja_juge === true ? "actif" : ""}" data-verdict="oui">
+            Pertinente <span class="touche">P</span>
+          </button>
+          <button class="non ${o.deja_juge === false ? "actif" : ""}" data-verdict="non">
+            Non pertinente <span class="touche">N</span>
+          </button>
+          <button class="passer" data-verdict="passer">
+            Passer <span class="touche">↵</span>
+          </button>
+        </div>
+
+        ${o.deja_juge !== null
+          ? `<div class="deja">Déjà jugée « ${o.deja_juge ? "pertinente" : "non pertinente"} ».
+             Répondre à nouveau remplace ce jugement.</div>`
+          : ""}
+
+        <div class="navigation">
+          <button id="precedent" ${index === 0 ? "disabled" : ""}>← Précédente</button>
+          <button id="suivant" ${index >= lot.length - 1 ? "disabled" : ""}>Suivante →</button>
+        </div>
+      </div>`;
+
+    sortie.querySelectorAll(".choix button").forEach(b =>
+      b.addEventListener("click", () => repondre(b.dataset.verdict)));
+    $("precedent").addEventListener("click", () => { if (index > 0){ index--; afficher(); } });
+    $("suivant").addEventListener("click", () => { index++; afficher(); });
+  }
+
+  function terminer(){
+    const jugees = lot.filter(o => o.deja_juge !== null).length;
+    const pertinentes = lot.filter(o => o.deja_juge === true).length;
+    const restantes = lot.length - jugees;
+
+    sortie.innerHTML = progression() + `
+      <div class="fini">
+        <h2>Lot terminé</h2>
+        <p>${restantes
+              ? `${restantes} offre(s) laissée(s) en attente — elles ne comptent ni pour ni contre.`
+              : "Toutes les offres du lot ont été jugées."}</p>
+        <div class="recap">
+          <div><b>${pertinentes}</b><span>pertinentes</span></div>
+          <div><b>${jugees - pertinentes}</b><span>écartées</span></div>
+          <div><b>${restantes}</b><span>en attente</span></div>
+        </div>
+        <div><button class="principal" id="revoir">Revoir le lot</button></div>
+      </div>`;
+    $("revoir").addEventListener("click", () => { index = 0; afficher(); });
+    chargerReprises();
+  }
+
+  /* ── Enregistrement ──────────────────────────────────────────────────── */
+
+  async function repondre(verdict){
+    if (envoiEnCours) return;
+    const o = lot[index];
+
+    if (verdict === "passer"){ index++; afficher(); return; }
+
+    const pertinent = verdict === "oui";
+    envoiEnCours = true;
+    try {
+      const r = await fetch("/annotation", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({requete, offre_id: o.offre_id, pertinent})
+      });
+      if (!r.ok) throw new Error(await lireErreur(r));
+      o.deja_juge = pertinent;
+      index++;
+      afficher();
+    } catch (e){
+      erreur("Le jugement n'a pas été enregistré", e.message
+        + " — rien n'a été perdu, mais cette offre reste à juger.");
+    } finally {
+      envoiEnCours = false;
+    }
+  }
+
+  /* ── Requêtes déjà commencées ────────────────────────────────────────── */
+
+  async function chargerReprises(){
+    try {
+      const r = await fetch("/annotation/avancement");
+      if (!r.ok) return;
+      const corps = await r.json();
+      $("reprises").innerHTML = (corps.requetes || []).slice(0, 6).map(x =>
+        `<button class="reprise" type="button" data-q="${echapper(x.requete)}">
+           ${echapper(x.requete)} <span class="compte">${x.jugees}</span>
+         </button>`).join("");
+    } catch { /* l'absence d'historique n'empeche pas d'annoter */ }
+  }
+
+  /* ── Câblage ─────────────────────────────────────────────────────────── */
+
+  $("charger").addEventListener("click", () => charger());
+  $("requete").addEventListener("keydown", e => { if (e.key === "Enter") charger(); });
+  $("reprises").addEventListener("click", ev => {
+    const b = ev.target.closest(".reprise");
+    if (b) charger(b.dataset.q);
+  });
+
+  document.addEventListener("keydown", ev => {
+    if (ev.target.tagName === "INPUT" || !lot.length || index >= lot.length) return;
+    const touches = {p:"oui", o:"oui", n:"non", Enter:"passer"};
+    const verdict = touches[ev.key] || touches[ev.key.toLowerCase()];
+    if (verdict){ ev.preventDefault(); repondre(verdict); return; }
+    if (ev.key === "ArrowLeft" && index > 0){ index--; afficher(); }
+    if (ev.key === "ArrowRight" && index < lot.length - 1){ index++; afficher(); }
+  });
+
+  sortie.innerHTML = '<div class="vide">Saisir une requête pour constituer un lot à juger.</div>';
+  chargerReprises();
+  $("requete").focus();
+})();
+</script>
+</body>
+</html>
