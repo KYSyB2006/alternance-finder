@@ -1,0 +1,235 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Une nouvelle poussee annule l'execution precedente sur la meme branche :
+# inutile de payer des minutes pour valider un commit deja remplace.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Tests unitaires, sans base ni modele. Rapides, ils cadrent la majorite des
+  # regressions. La matrice verifie que le projet reste installable sur les
+  # versions de Python reellement disponibles chez les utilisateurs.
+  # ───────────────────────────────────────────────────────────────────────────
+  unitaires:
+    name: Unitaires · Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false          # un echec sur 3.13 ne masque pas l'etat de 3.11
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Installer les dependances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt \
+                      -r requirements-ml.txt -r requirements-api.txt
+
+      - name: Tests unitaires
+        # Les tests d'integration sont exclus ici : ils ont leur propre job,
+        # avec une base. Les melanger rendrait l'echec ambigu.
+        run: pytest -m "not integration" --tb=short
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Tests d'integration, sur une vraie base. Deux configurations pour exercer
+  # les deux dialectes de stockage vectoriel a chaque commit.
+  #
+  # C'est le job qui compte le plus : un defaut du chemin sans pgvector est
+  # invisible en test unitaire, puisqu'une connexion simulee accepte n'importe
+  # quel SQL, y compris invalide. Ce cas s'est deja produit.
+  # ───────────────────────────────────────────────────────────────────────────
+  integration:
+    name: Integration · ${{ matrix.nom }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nom: pgvector
+            image: pgvector/pgvector:pg16
+            mode_attendu: pgvector
+          - nom: PostgreSQL nu
+            image: postgres:16          # sans l'extension : exerce le repli
+            mode_attendu: tableau
+
+    services:
+      base:
+        image: ${{ matrix.image }}
+        env:
+          POSTGRES_DB: alternance
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: alternance
+        ports:
+          - 5432:5432
+        # Sans cette sonde, les tests demarrent avant que le cluster accepte
+        # les connexions : le port est ouvert bien avant que la base soit prete.
+        options: >-
+          --health-cmd "pg_isready -U postgres -d alternance"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGDATABASE: alternance
+      PGUSER: postgres
+      PGPASSWORD: alternance
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les dependances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt -r requirements-ml.txt
+
+      - name: Verifier que la base correspond bien au job
+        # Cette etape ECHOUE si le mode ne correspond pas au nom du job.
+        #
+        # Un simple message d'information ne suffirait pas : si l'image
+        # « pgvector » cessait un jour de fournir l'extension, le job
+        # continuerait de passer au vert tout en testant le repli, et les deux
+        # entrees de la matrice mesureraient alors la meme chose sans que rien
+        # ne le signale. Une matrice qui ne teste qu'une variante est pire
+        # qu'une absence de matrice, parce qu'elle inspire une confiance
+        # qu'elle ne merite pas.
+        env:
+          MODE_ATTENDU: ${{ matrix.mode_attendu }}
+        run: |
+          python - <<'PY'
+          import os, sys, psycopg
+          sys.path.insert(0, "src")
+          from stockage_vectoriel import pgvector_utilisable
+
+          attendu = os.environ["MODE_ATTENDU"]
+          with psycopg.connect(autocommit=True) as connexion:
+              utilisable = pgvector_utilisable(connexion)
+
+          obtenu = "pgvector" if utilisable else "tableau"
+          if obtenu != attendu:
+              print(f"::error::mode « {obtenu} » alors que ce job doit exercer "
+                    f"« {attendu} » : la matrice ne couvre plus les deux dialectes")
+              sys.exit(1)
+          print(f"::notice::dialecte exerce par ce job : {obtenu}")
+          PY
+
+      - name: Tests d'integration
+        run: pytest -m integration --tb=short -v
+
+      - name: Confirmer le dialecte reellement utilise
+        # Verification apres migrations : ce qui precede constate ce que la base
+        # *peut* faire, ceci constate ce que le code a *choisi*. Les deux
+        # peuvent differer — c'est precisement l'ecart qui avait laisse passer
+        # une migration de repli inutilisable.
+        env:
+          MODE_ATTENDU: ${{ matrix.mode_attendu }}
+        run: |
+          python - <<'PY'
+          import os, sys, psycopg
+          sys.path.insert(0, "src")
+          from stockage_vectoriel import detecter
+
+          with psycopg.connect(autocommit=True) as connexion:
+              obtenu = detecter(connexion).value
+
+          attendu = os.environ["MODE_ATTENDU"]
+          if obtenu != attendu:
+              print(f"::error::la colonne vecteur est en mode « {obtenu} », "
+                    f"attendu « {attendu} »")
+              sys.exit(1)
+          print(f"::notice::colonne vecteur en mode {obtenu}")
+          PY
+
+      - name: Verifier le parcours complet en ligne de commande
+        # Les scripts sont des points d'entree que les tests n'exercent pas :
+        # une erreur d'import ou d'argument n'y serait vue qu'a l'usage.
+        run: |
+          python scripts/initialiser.py --creer
+          python scripts/corpus_demo.py --vider
+          python scripts/rechercher.py -q "analyse de donnees" -k 5
+          python scripts/rechercher.py -q "analyse de donnees" --comparer \
+                 --alternance --niveau-max 3
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Qualite du code. Separe des tests : un defaut de style ne doit pas masquer
+  # un test rouge, ni l'inverse.
+  # ───────────────────────────────────────────────────────────────────────────
+  qualite:
+    name: Qualite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les outils
+        run: pip install ruff
+
+      - name: Analyse statique
+        run: ruff check . --output-format=github
+
+      - name: Verifier le formatage
+        run: ruff format --check .
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Migrations SQL. Verifie qu'elles s'appliquent ET se rejouent, condition
+  # pour qu'une installation interrompue puisse etre relancee.
+  # ───────────────────────────────────────────────────────────────────────────
+  migrations:
+    name: Migrations SQL
+    runs-on: ubuntu-latest
+    services:
+      base:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: alternance
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: alternance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d alternance"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Appliquer, puis rejouer
+        env:
+          PGPASSWORD: alternance
+        run: |
+          set -e
+          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003a_*.sql; do
+            echo "→ $f"
+            psql -h localhost -U postgres -d alternance -v ON_ERROR_STOP=1 -f "$f"
+          done
+          echo "→ second passage (idempotence)"
+          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003a_*.sql; do
+            psql -h localhost -U postgres -d alternance -v ON_ERROR_STOP=1 -f "$f"
+          done
