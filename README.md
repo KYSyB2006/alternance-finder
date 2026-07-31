@@ -37,7 +37,9 @@ Trois systèmes sont comparés sur un jeu annoté à la main :
 | S2 | Sémantique plus filtres symboliques |
 
 Les résultats seront publiés dans `docs/EVALUATION.md`, y compris s'ils sont défavorables à
-l'approche sémantique.
+l'approche sémantique. Ce fichier est **volontairement absent du dépôt** tant que l'annotation
+n'est pas faite : un rapport produit à partir de jugements de mise au point aurait toutes les
+apparences d'une mesure sans en être une.
 
 ## Pile technique
 

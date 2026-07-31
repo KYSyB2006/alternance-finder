@@ -17,3 +17,18 @@ data/cache/*.json
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Rapport d'evaluation : genere, jamais versionne tant qu'il n'est pas reel.
+#
+# `scripts/evaluer.py --rapport` le produit a partir des annotations presentes
+# en base. Pendant la mise au point, ces annotations sont fabriquees — un
+# script qui marque « pertinentes » les premieres offres de chaque lot — et le
+# rapport qui en sort a toutes les apparences d'un resultat mesure sans en
+# etre un. La CI en genere un a chaque execution, pour la meme raison.
+#
+# Le publier avant d'avoir annote pour de bon reviendrait exactement a ce que
+# ce projet cherche a eviter : un chiffre credible et faux.
+#
+# Quand les 200 couples seront annotes a la main :
+#     git add -f docs/EVALUATION.md
+docs/EVALUATION.md
