@@ -355,3 +355,42 @@ def test_offres_a_qualifier_exclut_les_deja_jugees():
     sql, _ = connexion.journal[0]
     assert "LEFT JOIN qualification" in sql
     assert "q.offre_id IS NULL" in sql
+
+
+# ── Decouplage : critere d'acceptation 7 ─────────────────────────────────────
+
+
+def test_le_chemin_de_recherche_ignore_la_qualification():
+    """« Le systeme reste interrogeable lorsque l'agent est desactive. »
+
+    Verifie sur le code plutot que sur le comportement : constater que la
+    recherche fonctionne une fois, table vide, pourrait passer par chance — un
+    import inutilise n'echoue pas. L'absence de mention interdit la dependance
+    au lieu de constater qu'elle ne s'est pas manifestee.
+
+    Ce test echouera le jour ou quelqu'un branchera la qualification dans le
+    chemin de recherche. C'est exactement ce qu'on veut : le critere est un
+    engagement, pas une observation.
+    """
+    racine = Path(__file__).resolve().parents[1] / "src"
+    surveilles = list((racine / "recherche").rglob("*.py")) + [racine / "api" / "service.py"]
+
+    fautifs = [
+        chemin.name
+        for chemin in surveilles
+        if "qualification" in chemin.read_text(encoding="utf-8")
+    ]
+    assert fautifs == [], f"couplage introduit dans {fautifs}"
+
+
+def test_la_qualification_ne_depend_pas_du_moteur():
+    """Reciproquement : qualifier ne doit pas exiger un index vectoriel.
+
+    Sans cela, il faudrait avoir indexe le corpus pour pouvoir le juger, alors
+    que les deux operations sont independantes.
+    """
+    source = (
+        Path(__file__).resolve().parents[1] / "src" / "agents" / "qualification.py"
+    ).read_text(encoding="utf-8")
+    assert "moteur" not in source
+    assert "stockage_vectoriel" not in source

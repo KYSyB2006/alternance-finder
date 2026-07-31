@@ -1,0 +1,125 @@
+# Audit des critères d'acceptation de la v1
+
+Confrontation du code livré aux huit critères du cahier des charges, §9.
+
+Ce document dit aussi ce qui **n'est pas** atteint. Un audit qui ne conclurait
+qu'à la conformité n'aurait pas été fait : il aurait été rédigé.
+
+| # | Critère | État |
+|---|---|---|
+| 1 | Collecte planifiée, sans intervention manuelle | **Non atteint** — code présent, ordonnancement absent |
+| 2 | Déduplication couverte par des tests, cas limites compris | Atteint |
+| 3 | Requête classée en moins d'une seconde | Atteint **sous condition** — voir la limite mesurée |
+| 4 | Jeu annoté d'au moins 200 couples | **Non atteint** — dispositif prêt, annotation à faire |
+| 5 | Trois systèmes comparés, chiffres publiés | Partiellement — mécanique prête, chiffres réels en attente de 4 |
+| 6 | Verdict à trois issues avec justification | Atteint |
+| 7 | Système interrogeable sans qualification | Atteint |
+| 8 | README reproductible par un tiers | Atteint |
+
+Quatre critères sur huit sont pleinement atteints. Deux dépendent d'un travail
+d'annotation qui ne peut pas être automatisé — c'est le propos même du jeu de
+référence. Un dépend d'un ordonnanceur. Un est conditionné à la taille du
+corpus.
+
+---
+
+## 3 — Latence, et la limite qu'elle impose
+
+Mesuré sur les deux dialectes, vecteurs de dimension 384, `k = 10`, p95 sur
+sept exécutions après chauffe.
+
+| Corpus | pgvector | repli sans index |
+|---|---|---|
+| 1 000 offres | 2,9 ms | 126 ms |
+| 4 000 offres | 6,6 ms | 483 ms |
+
+Le repli croît **linéairement** — il compare la requête à toutes les offres,
+faute d'index. En prolongeant la pente mesurée, il franchit la seconde autour
+de **8 500 offres**.
+
+C'est une limite chiffrée, et elle change une décision : tant que le corpus
+reste sous quelques milliers d'offres, se passer de pgvector est tenable. Au-delà,
+le critère d'acceptation n'est plus tenu et l'extension devient nécessaire, pas
+préférable. Le projet visant plusieurs dizaines de milliers d'offres, le repli
+est un moyen de démarrer, pas un régime permanent.
+
+pgvector reste sous 7 ms à 4 000 offres, soit environ **70 fois plus rapide** —
+l'index HNSW rend la recherche sous-linéaire.
+
+À noter : l'ajustement de l'encodeur TF-IDF prend environ 3,7 s. Il a lieu une
+fois au démarrage du service, pas à chaque requête, et n'entre donc pas dans la
+latence mesurée. Le faire par requête rendrait le service inutilisable — c'est
+la raison de l'injection au démarrage.
+
+## 7 — Découplage vérifié, pas seulement affirmé
+
+Le critère demande que la recherche fonctionne sans l'agent de qualification.
+Vérifié de deux façons :
+
+- table `qualification` vidée, recherche relancée : elle répond ;
+- aucun module de `src/recherche/` ni `src/api/service.py` ne mentionne
+  `qualification`.
+
+La seconde vérification compte davantage. La première pourrait passer par
+chance — un import inutilisé n'échoue pas — alors que l'absence de couplage
+dans le code interdit la dépendance plutôt que de constater qu'elle ne s'est
+pas manifestée.
+
+## 6 — Verdicts justifiés
+
+Sur le corpus de démonstration : 14 verdicts, 14 justifications non vides.
+Un verdict sans justification n'est pas contestable, donc pas vérifiable.
+
+## 1 — Ce qui manque : l'ordonnancement
+
+`scripts/veiller.py` fait tourner un cycle de collecte, mais rien ne le
+déclenche. Le critère demande une collecte « sans intervention manuelle ».
+
+Ce n'est pas du code applicatif : c'est une tâche planifiée du système. Sous
+Windows :
+
+```powershell
+$action  = New-ScheduledTaskAction -Execute "python" `
+           -Argument "scripts\veiller.py --budget 5 --lancer" `
+           -WorkingDirectory "C:\chemin\vers\alternance-finder"
+$trigger = New-ScheduledTaskTrigger -Daily -At 7am
+Register-ScheduledTask -TaskName "alternance-veille" -Action $action -Trigger $trigger
+```
+
+Sous Linux ou macOS, une ligne de `crontab` :
+
+```
+0 7 * * * cd /chemin/vers/alternance-finder && python scripts/veiller.py --budget 5 --lancer
+```
+
+Tant que cette tâche n'est pas enregistrée et vérifiée sur au moins quelques
+jours, le critère n'est pas tenu. L'écrire dans la documentation ne le tient
+pas non plus.
+
+## 4 et 5 — Ce qui dépend de l'annotation
+
+Le dispositif est complet : interface à l'aveugle, stockage des jugements,
+calcul des métriques, rapport. Il manque les jugements eux-mêmes.
+
+Deux cents couples annotés représentent environ vingt requêtes à dix offres.
+C'est un travail humain, et c'est précisément ce qui donne sa valeur au jeu de
+référence : automatiser cette étape reviendrait à faire noter le système par
+lui-même.
+
+Tant que ce jeu n'existe pas, les chiffres produits par `scripts/evaluer.py`
+portent sur un échantillon trop petit — le script le signale de lui-même
+plutôt que de laisser lire un tableau comme un résultat.
+
+---
+
+## Reproduire cet audit
+
+```bash
+python scripts/base_ephemere.py -- python scripts/demo.py --sans-service
+python scripts/qualifier.py --departements 90,25
+python scripts/evaluer.py --detail
+```
+
+Les mesures de latence proviennent d'un corpus synthétique de vecteurs
+aléatoires normalisés, inséré directement en base pour isoler le coût de la
+recherche de celui de l'encodage.

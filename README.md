@@ -7,8 +7,9 @@ chiffrée face à une référence par mots-clés.
 
 [![Tests](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml/badge.svg)](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml)
 
-> **État : v1 fonctionnellement complète.** Collecte, indexation, recherche, annotation,
-> évaluation chiffrée et les deux agents. Reste la validation sur données réelles.
+> **État : v1 fonctionnellement complète**, 4 critères d'acceptation sur 8 pleinement atteints.
+> Voir l'audit honnête dans [`docs/ACCEPTATION.md`](docs/ACCEPTATION.md), qui dit aussi ce qui
+> manque : l'ordonnancement de la collecte, et les 200 couples annotés.
 > Voir [`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md) et
 > [`docs/PLANNING.md`](docs/PLANNING.md).
 
@@ -233,7 +234,7 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 502 tests, sans base ni modèle — quelques secondes
+pytest -m "not integration"      # 504 tests, sans base ni modèle — quelques secondes
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe
@@ -385,6 +386,23 @@ simple test sur le niveau en obtient peut-être autant.
 **La recherche n'en dépend pas.** La qualification enrichit les résultats, elle ne conditionne pas
 leur affichage : c'est un critère d'acceptation de la v1, et la raison pour laquelle ce module
 n'apparaît nulle part dans le chemin de recherche.
+
+## Performance, et la limite du repli
+
+Mesuré sur les deux dialectes, `k = 10`, p95 après chauffe :
+
+| Corpus | pgvector | repli sans index |
+|---|---|---|
+| 1 000 offres | 2,9 ms | 126 ms |
+| 4 000 offres | 6,6 ms | 483 ms |
+
+Le repli compare la requête à **toutes** les offres, faute d'index : sa latence croît
+linéairement et franchit la seconde autour de **8 500 offres**. En deçà de quelques milliers,
+se passer de pgvector est tenable ; au-delà, l'extension devient nécessaire et non plus
+préférable.
+
+C'est ce qui transforme « le repli est plus lent » en une décision : le projet visant plusieurs
+dizaines de milliers d'offres, le repli est un moyen de démarrer, pas un régime permanent.
 
 ## Périmètre exclu, et pourquoi
 
