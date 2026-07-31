@@ -44,7 +44,12 @@ apparences d'une mesure sans en être une.
 ## Pile technique
 
 Python 3.11 – 3.13 · PostgreSQL 16 + pgvector · scikit-learn ou sentence-transformers ·
-FastAPI · Streamlit
+FastAPI
+
+L'interface est une page statique servie par le même processus que l'API. Le cahier des charges
+prévoyait Streamlit ; l'abandonner supprime une étape de construction et une dépendance de
+vingt-trois paquets, pour un résultat plus rapide à charger. Le front n'étant pas le sujet du
+projet, la solution la plus simple qui tienne était la bonne.
 
 > **Version de Python.** Rester en 3.11, 3.12 ou 3.13. L'écosystème scientifique — numpy,
 > scikit-learn, PyTorch — publie ses binaires précompilés avec plusieurs mois de retard sur

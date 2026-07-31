@@ -1,4 +1,11 @@
 # Service HTTP et interface. Non necessaire pour la ligne de commande.
+#
+# Streamlit figurait ici et n'a jamais ete utilise. L'interface est une page
+# statique servie par FastAPI, choix fait pour eviter toute etape de
+# construction : chaque outil supplementaire a installer est une occasion
+# d'echouer avant d'avoir pu essayer quoi que ce soit.
+#
+# Le declarer coutait 23 paquets transitifs — altair, GitPython, pyarrow — sur
+# chacune des cinq executions de la CI, pour du code inexistant.
 fastapi>=0.110
 uvicorn[standard]>=0.27
-streamlit>=1.30

@@ -116,6 +116,11 @@ l'affichage. De même, l'index reste interrogeable si la collecte est en panne.
 | Encodage | `sentence-transformers`, modèle multilingue | Fonctionne en local, gratuit, reproductible, pas de dépendance à une API payante |
 | API web | FastAPI | Léger, documentation automatique, adapté à un service de recherche |
 | Interface | Streamlit | Une interface correcte en quelques centaines de lignes ; le front n'est pas le sujet |
+
+> **Décision révisée en cours de projet.** Streamlit a été abandonné au profit d'une page
+> statique servie par FastAPI : même résultat, sans étape de construction ni vingt-trois
+> dépendances transitives. Ce document conserve la décision d'origine — le corriger
+> rétroactivement effacerait le fait qu'elle a changé, et pourquoi.
 | Planification | `cron` ou APScheduler | Suffisant pour une collecte horaire |
 | Tests | `pytest` | Nécessaire sur la déduplication et le calcul des métriques |
 
