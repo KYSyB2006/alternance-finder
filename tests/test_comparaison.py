@@ -372,3 +372,27 @@ def test_aucun_avertissement_quand_les_trois_sont_mesures():
         comparer(MoteurSimule(classements), DepotSimule(jugements), list(classements), k=2)
     )
     assert not any("non evalue" in m for m in messages)
+
+
+# ── L'avertissement precede les chiffres ─────────────────────────────────────
+
+
+def test_les_reserves_sont_disponibles_avant_le_tableau():
+    """Un rapport de ce projet a deja ete versionne alors qu'il reposait sur
+    des annotations de mise au point.
+
+    Ses tableaux avaient toutes les apparences d'une mesure, et ses reserves
+    figuraient plus bas — la ou l'on ne descend pas quand on a deja lu les
+    chiffres. Le lecteur retient ce qu'il voit en premier, d'ou la banniere
+    placee avant les resultats dans `scripts/evaluer.py`.
+
+    Ce test verifie ce dont depend cette banniere : que les reserves soient
+    calculables sans avoir a produire le tableau.
+    """
+    moteur = MoteurSimule({"q": {"S0": [1, 99], "S1": [1, 2]}})
+    depot = DepotSimule({"q": {1: True, 2: True}})
+    resultat = comparer(moteur, depot, ["q"], k=2)
+
+    messages = avertissements(resultat)
+    assert messages, "un echantillon d'une seule requete doit declencher une reserve"
+    assert all(isinstance(m, str) and m.strip() for m in messages)

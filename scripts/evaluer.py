@@ -79,15 +79,39 @@ def _ecrire_rapport(comparaison, chemin: Path, encodeur: str, contraintes_decrit
     reference = comparaison.reference()
     mesures = [b.systeme for b in comparaison.bilans]
 
-    # Ne lister que ce qui a reellement ete mesure. Annoncer trois systemes
-    # dans un rapport qui n'en chiffre que deux laisse croire que le troisieme
-    # a ete evalue et jugé equivalent.
+    reserves = avertissements(comparaison)
+
     lignes = [
         "# Évaluation des systèmes de recherche",
         "",
         f"Généré le {datetime.now():%d/%m/%Y} · encodeur `{encodeur}` · "
         f"profondeur k = {comparaison.k}",
         "",
+    ]
+
+    # L'avertissement passe AVANT les tableaux, pas apres.
+    #
+    # Cette place n'est pas cosmetique. Un rapport de ce projet a deja ete
+    # versionne alors qu'il reposait sur des annotations de mise au point :
+    # ses tableaux avaient toutes les apparences d'une mesure, et ses reserves
+    # etaient plus bas, la ou l'on ne descend pas quand on a deja lu les
+    # chiffres. Un lecteur retient ce qu'il voit en premier.
+    if reserves:
+        lignes += [
+            "> **Ces chiffres ne sont pas publiables en l'état.**",
+            "> ",
+            *[f"> - {r}" for r in reserves],
+            "> ",
+            "> Les réserves détaillées figurent plus bas. Tant qu'elles subsistent, "
+            "ce rapport documente le fonctionnement du dispositif, pas la qualité "
+            "des systèmes.",
+            "",
+        ]
+
+    # Ne lister que ce qui a reellement ete mesure. Annoncer trois systemes
+    # dans un rapport qui n'en chiffre que deux laisse croire que le troisieme
+    # a ete evalue et juge equivalent.
+    lignes += [
         "## Ce qui est mesuré",
         "",
         f"{len(mesures)} système(s) sur les mêmes requêtes, confrontés aux mêmes "
@@ -134,7 +158,6 @@ def _ecrire_rapport(comparaison, chemin: Path, encodeur: str, contraintes_decrit
         if ecarts:
             lignes += ["### Écart à la référence", "", *ecarts, ""]
 
-    reserves = avertissements(comparaison)
     if reserves:
         lignes += [
             "## Réserves",
