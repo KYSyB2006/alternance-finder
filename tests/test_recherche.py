@@ -13,7 +13,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from indexation.encodeur import EncodeurDeterministe  # noqa: E402
-from recherche.moteur import MoteurRecherche, Resultat, score_depuis_distance  # noqa: E402
+from recherche.moteur import (  # noqa: E402
+    MoteurRecherche,
+    Resultat,
+    filtrer_par_pertinence,
+    score_depuis_distance,
+)
 from stockage_vectoriel import DialecteVectoriel, ModeVectoriel  # noqa: E402
 
 PGVECTOR = DialecteVectoriel(ModeVectoriel.PGVECTOR)
@@ -198,8 +203,14 @@ def test_semantique_convertit_distance_en_similarite():
         ]
     )
 
+    # Planchers desactives : ce test porte sur la conversion distance -> score,
+    # pas sur le filtrage de pertinence, qui ecarterait justement le 0.0.
     resultats = MoteurRecherche(
-        connexion, EncodeurDeterministe(8), dialecte=PGVECTOR
+        connexion,
+        EncodeurDeterministe(8),
+        dialecte=PGVECTOR,
+        plancher_absolu=0.0,
+        plancher_relatif=0.0,
     ).recherche_semantique("x")
 
     assert resultats[0].score == pytest.approx(1.0)
@@ -211,7 +222,11 @@ def test_semantique_score_jamais_negatif():
     """La distance cosinus monte à 2 pour des vecteurs opposés."""
     connexion = FausseConnexion(resultats=[[(1, "A", None, None, 1.8)]])
     resultats = MoteurRecherche(
-        connexion, EncodeurDeterministe(8), dialecte=PGVECTOR
+        connexion,
+        EncodeurDeterministe(8),
+        dialecte=PGVECTOR,
+        plancher_absolu=0.0,
+        plancher_relatif=0.0,
     ).recherche_semantique("x")
     assert resultats[0].score == 0.0
 
@@ -403,3 +418,124 @@ def test_score_reste_dans_les_bornes_du_modele_http():
     """`ResultatSortie` impose 0 <= score <= 1 : sortir des bornes donne un 500."""
     for distance in (-5.0, 0.0, 1.0, 2.0, 10.0, float("nan")):
         assert 0.0 <= score_depuis_distance(distance) <= 1.0
+
+
+# ── Plancher de pertinence ───────────────────────────────────────────────────
+#
+# Constate a l'usage : une contrainte selective ecarte les bonnes offres, et la
+# recherche complete jusqu'a k avec ce qui reste. Sur « analyse de donnees »
+# filtree sur le departement 90, cela remontait un boulanger-patissier a 0.03 et
+# un plombier a 0.00 — deux offres bien situees, sans aucun rapport avec la
+# requete.
+
+
+def test_les_resultats_sans_rapport_sont_ecartes():
+    connexion = FausseConnexion(
+        resultats=[
+            [
+                (1, "Data Analyst", None, None, 0.2),  # score 0.80
+                (2, "Boulanger", None, None, 0.97),  # score 0.03
+                (3, "Plombier", None, None, 1.0),  # score 0.00
+            ]
+        ]
+    )
+
+    resultats = MoteurRecherche(
+        connexion, EncodeurDeterministe(8), dialecte=PGVECTOR
+    ).recherche_semantique("analyse de donnees")
+
+    assert [r.intitule for r in resultats] == ["Data Analyst"]
+
+
+def test_les_rangs_sont_renumerotes():
+    """Un trou dans la numerotation ferait croire a une perte de donnees."""
+    connexion = FausseConnexion(
+        resultats=[
+            [
+                (1, "A", None, None, 0.1),
+                (2, "Bruit", None, None, 0.99),
+                (3, "B", None, None, 0.3),
+            ]
+        ]
+    )
+
+    resultats = MoteurRecherche(
+        connexion, EncodeurDeterministe(8), dialecte=PGVECTOR
+    ).recherche_semantique("x")
+
+    assert [r.rang for r in resultats] == list(range(1, len(resultats) + 1))
+
+
+def test_plancher_relatif_s_adapte_a_l_echelle():
+    """Les encodeurs ne produisent pas les memes echelles de score.
+
+    Le cas isole ici : un resultat a 0.08, donc au-dessus du plancher absolu
+    de 0.05, mais au-dessous des 15 % du meilleur resultat, qui est a 0.80.
+    Le plancher absolu seul l'aurait laisse passer.
+    """
+    connexion = FausseConnexion(
+        resultats=[[(1, "A", None, None, 0.2), (2, "Faible", None, None, 0.92)]]
+    )
+
+    resultats = MoteurRecherche(
+        connexion, EncodeurDeterministe(8), dialecte=PGVECTOR
+    ).recherche_semantique("x")
+
+    assert [r.intitule for r in resultats] == ["A"]
+
+
+def test_plancher_absolu_agit_quand_tout_est_mauvais():
+    """Le plancher relatif seul laisserait tout passer si le meilleur est faible.
+
+    Deux resultats a 0.03 et 0.02 : le second vaut les deux tiers du premier et
+    survivrait au seul critere relatif, alors qu'aucun des deux n'a de rapport
+    avec la requete.
+    """
+    connexion = FausseConnexion(
+        resultats=[[(1, "Bruit", None, None, 0.97), (2, "Bruit2", None, None, 0.98)]]
+    )
+
+    resultats = MoteurRecherche(
+        connexion, EncodeurDeterministe(8), dialecte=PGVECTOR
+    ).recherche_semantique("x")
+
+    assert resultats == []
+
+
+def test_le_plancher_s_applique_aussi_a_s2():
+    """Sinon un ecart entre S1 et S2 viendrait du seuil, pas de la methode."""
+    from recherche.filtres import Contraintes
+
+    connexion = FausseConnexion(
+        resultats=[
+            [
+                (1, "Alternance Data Analyst", None, "90 - BELFORT", None, 0.2),
+                (2, "Alternance Boulanger", None, "90 - BELFORT", None, 0.98),
+            ]
+        ]
+    )
+
+    resultats = MoteurRecherche(
+        connexion, EncodeurDeterministe(8), dialecte=PGVECTOR
+    ).recherche_hybride("analyse de donnees", Contraintes(departements=frozenset({"90"})), k=5)
+
+    assert [r.intitule for r in resultats] == ["Alternance Data Analyst"]
+
+
+def test_planchers_desactivables():
+    """Permet de mesurer ce que le plancher change, plutot que de le supposer."""
+    connexion = FausseConnexion(resultats=[[(1, "A", None, None, 0.5), (2, "B", None, None, 1.0)]])
+
+    resultats = MoteurRecherche(
+        connexion,
+        EncodeurDeterministe(8),
+        dialecte=PGVECTOR,
+        plancher_absolu=0.0,
+        plancher_relatif=0.0,
+    ).recherche_semantique("x")
+
+    assert len(resultats) == 2
+
+
+def test_filtrer_par_pertinence_sur_liste_vide():
+    assert filtrer_par_pertinence([]) == []

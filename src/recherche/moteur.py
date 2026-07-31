@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from stockage_vectoriel import DialecteVectoriel, dialecte_pour
@@ -28,6 +28,52 @@ from stockage_vectoriel import DialecteVectoriel, dialecte_pour
 from .filtres import Contraintes, extraire_criteres, satisfait
 
 logger = logging.getLogger(__name__)
+
+
+# Un résultat dont le score n'atteint pas ce plancher n'a pas de rapport
+# sémantique avec la requête. Le renvoyer quand même est pire que d'en
+# renvoyer moins : il occupe une place et fait douter de tout le classement.
+PLANCHER_ABSOLU = 0.05
+
+# Plancher relatif au meilleur résultat. Il s'adapte là où le plancher absolu
+# ne peut pas : les échelles de score diffèrent d'un encodeur à l'autre, un
+# TF-IDF lexical ne produisant pas les mêmes valeurs qu'un modèle neuronal.
+# Les deux planchers sont nécessaires — le relatif seul laisserait passer du
+# bruit quand le meilleur résultat est lui-même mauvais.
+PLANCHER_RELATIF = 0.15
+
+
+def filtrer_par_pertinence(
+    resultats: list[Resultat],
+    plancher_absolu: float = PLANCHER_ABSOLU,
+    plancher_relatif: float = PLANCHER_RELATIF,
+) -> list[Resultat]:
+    """Écarte les résultats sans rapport avec la requête, et renumérote.
+
+    Ce filtre existe à cause d'un comportement observé à l'usage : une
+    contrainte sélective — un seul département, par exemple — écarte les bonnes
+    offres, et la recherche complète alors jusqu'à k avec ce qui reste. Sur la
+    requête « analyse de données » filtrée sur le 90, cela remontait un
+    boulanger-pâtissier à 0,03 et un plombier à 0,00.
+
+    Aucune de ces offres n'était fausse au regard du filtre : elles sont bien
+    dans le 90. Elles n'avaient simplement rien à voir avec la requête. Rendre
+    k résultats coûte que coûte revient à traiter le nombre comme l'objectif,
+    alors que l'objectif est la pertinence — et quelques bonnes réponses valent
+    mieux qu'une page remplie.
+
+    Les rangs sont recalculés : laisser un trou dans la numérotation ferait
+    croire à une perte de données plutôt qu'à un rejet volontaire.
+    """
+    if not resultats:
+        return []
+
+    seuil = max(plancher_absolu, resultats[0].score * plancher_relatif)
+    # `Resultat` est immuable : on reconstruit plutot que d'assigner le rang.
+    return [
+        replace(resultat, rang=rang)
+        for rang, resultat in enumerate((r for r in resultats if r.score >= seuil), 1)
+    ]
 
 
 def score_depuis_distance(distance: Any) -> float:
@@ -81,10 +127,17 @@ class MoteurRecherche:
         connexion: Any,
         encodeur: EncodeurRequete | None = None,
         dialecte: DialecteVectoriel | None = None,
+        plancher_absolu: float = PLANCHER_ABSOLU,
+        plancher_relatif: float = PLANCHER_RELATIF,
     ) -> None:
         self.connexion = connexion
         self.encodeur = encodeur
         self._dialecte = dialecte
+        # Reglables, parce que le bon seuil depend de l'encodeur et du corpus.
+        # Les mettre a zero rend le comportement d'avant, ce qui permet de
+        # mesurer ce que le plancher change plutot que de le supposer.
+        self.plancher_absolu = plancher_absolu
+        self.plancher_relatif = plancher_relatif
 
         # Un encodeur TF-IDF non ajuste passe les verifications de type mais
         # echoue a la premiere requete. Mieux vaut refuser ici : l'erreur
@@ -170,7 +223,7 @@ class MoteurRecherche:
 
         # La distance cosinus vaut 0 pour deux vecteurs identiques et 2 a
         # l'oppose. On la convertit en similarite croissante dans [0,1].
-        return [
+        bruts = [
             Resultat(
                 int(i),
                 intitule,
@@ -181,6 +234,10 @@ class MoteurRecherche:
             )
             for position, (i, intitule, entreprise, commune, distance) in enumerate(lignes, 1)
         ]
+        # Meme plancher qu'en S2, pour que les deux systemes restent
+        # comparables : un ecart de pertinence entre eux doit venir de leur
+        # facon de chercher, pas d'un seuil applique a l'un et pas a l'autre.
+        return filtrer_par_pertinence(bruts, self.plancher_absolu, self.plancher_relatif)
 
     # ── S2 : hybride, règles puis vecteurs ───────────────────────────────────
 
@@ -224,6 +281,8 @@ class MoteurRecherche:
             )
             if len(retenus) >= k:
                 break
+
+        retenus = filtrer_par_pertinence(retenus, self.plancher_absolu, self.plancher_relatif)
 
         if len(retenus) < k:
             logger.info(

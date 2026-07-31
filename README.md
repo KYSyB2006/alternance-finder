@@ -149,6 +149,25 @@ curl 'http://127.0.0.1:8000/recherche?q=analyse+de+donnees&systeme=S2&k=5'
 curl 'http://127.0.0.1:8000/comparer?q=analyse+de+donnees'
 ```
 
+### Seuil de pertinence
+
+Une recherche peut rendre **moins de résultats que demandé**, et c'est délibéré.
+
+Un filtre sélectif — un seul département, par exemple — écarte les bonnes offres, et la recherche
+complète alors jusqu'à `k` avec ce qui reste. Sur « analyse de données » filtrée sur le 90, cela
+remontait un boulanger-pâtissier à 0,03 et un plombier à 0,00 : deux offres bien situées, sans
+aucun rapport avec la requête. Aucune n'était fausse au regard du filtre — elles n'avaient
+simplement rien à y faire.
+
+Deux planchers écartent ces résultats : un absolu à 0,05 et un relatif à 15 % du meilleur score.
+Les deux sont nécessaires. Le relatif seul laisse passer du bruit quand le meilleur résultat est
+lui-même mauvais ; l'absolu seul ne s'adapte pas aux échelles, un TF-IDF lexical et un modèle
+neuronal ne produisant pas les mêmes valeurs.
+
+L'interface indique combien de résultats ont été retenus sur combien de demandés. Rendre `k`
+résultats coûte que coûte reviendrait à traiter le nombre comme l'objectif, alors que l'objectif
+est la pertinence.
+
 ## Annotation à l'aveugle
 
 `http://127.0.0.1:8000/annotation` — c'est ici que se construit la référence sur laquelle
@@ -214,7 +233,7 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 465 tests, sans base ni modèle — quelques secondes
+pytest -m "not integration"      # 472 tests, sans base ni modèle — quelques secondes
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe

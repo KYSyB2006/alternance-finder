@@ -120,6 +120,11 @@
   input[type=number]{width:62px;}
   input[type=checkbox]{width:15px;height:15px;accent-color:var(--bleu);cursor:pointer;}
 
+  .note-seuil{
+    margin:0 0 10px;padding:8px 12px;border-radius:9px;
+    background:var(--ambre-clair);border:1px solid var(--ambre-bord);
+    color:var(--ambre);font-size:12.5px;
+  }
   .note-s2{
     font-size:12px;color:var(--texte-pale);margin:0 0 22px;padding-left:4px;
     display:flex;align-items:center;gap:6px;min-height:18px;
@@ -279,6 +284,10 @@
     Les filtres symboliques n'activent le système <code>S2</code> que s'ils sont renseignés ;
     sinon <code>S1</code> répond seul. Une information absente d'une offre ne la disqualifie
     jamais — on n'écarte pas sur une lecture qu'on n'a pas su faire.
+    <br><br>
+    Les résultats sans rapport avec la requête sont écartés, même s'ils satisfont les filtres :
+    un plombier bien situé reste un plombier. Une recherche peut donc rendre moins que le nombre
+    demandé — c'est délibéré, et signalé.
   </footer>
 
 </div>
@@ -335,12 +344,22 @@
 
   /* ── Rendu ───────────────────────────────────────────────────────────── */
 
-  function rendreListe(resultats){
+  function rendreListe(resultats, demandes){
     if (!resultats.length){
-      return '<div class="vide">Aucun résultat. Le corpus est peut-être trop restreint, '
-           + 'ou les filtres trop stricts.</div>';
+      return '<div class="vide">Aucun résultat au-dessus du seuil de pertinence. '
+           + 'Le corpus est peut-être trop restreint, ou les filtres trop stricts.</div>';
     }
-    return '<ol class="resultats">' + resultats.map((r, i) => {
+
+    // Rendre moins que demande est un choix, pas un manque. Sans cette
+    // mention, demander dix resultats et en recevoir trois passe pour un
+    // defaut, alors que les sept autres n'avaient aucun rapport avec la
+    // requete : les afficher ferait douter de tout le classement.
+    let note = "";
+    if (demandes && resultats.length < demandes){
+      note = `<p class="note-seuil">${resultats.length} résultat(s) retenu(s) sur `
+           + `${demandes} demandé(s) — les suivants étaient sans rapport avec la requête.</p>`;
+    }
+    return note + '<ol class="resultats">' + resultats.map((r, i) => {
       const lieu = [r.entreprise, r.commune].filter(Boolean)
         .map(echapper).join('<span class="sep">·</span>');
       const pc = Math.max(0, Math.min(100, Math.round(r.score * 100)));
@@ -358,7 +377,7 @@
     }).join("") + "</ol>";
   }
 
-  function rendreBloc(code, resultats){
+  function rendreBloc(code, resultats, demandes){
     const [nom, explication] = LIBELLES[code] || [code, ""];
     return `<section class="bloc-systeme">
       <div class="entete-systeme">
@@ -366,7 +385,7 @@
         <h2>${nom}</h2>
         <span class="explication">${explication}</span>
       </div>
-      ${rendreListe(resultats)}
+      ${rendreListe(resultats, demandes)}
     </section>`;
   }
 
@@ -403,7 +422,7 @@
         // dans le sens de la lecture plutot que dans l'ordre du serveur.
         html = ["S0","S1","S2"]
           .filter(c => corps.systemes[c])
-          .map(c => rendreBloc(c, corps.systemes[c])).join("");
+          .map(c => rendreBloc(c, corps.systemes[c], Number(k))).join("");
       } else {
         const systeme = aDesContraintes() ? "S2" : "S1";
         p.set("systeme", systeme);
@@ -411,7 +430,7 @@
         const r = await fetch("/recherche?" + p);
         if (!r.ok) throw new Error(await lireErreur(r));
         const corps = await r.json();
-        html = rendreBloc(corps.systeme, corps.resultats);
+        html = rendreBloc(corps.systeme, corps.resultats, Number(k));
       }
       sortie.innerHTML = html;
     } catch (e){
