@@ -1,0 +1,10 @@
+# Encodage vectoriel — au choix, du plus leger au plus performant.
+#
+# Option A (recommandee pour demarrer) : TF-IDF sur n-grammes de caracteres.
+# Installation rapide, fonctionne hors ligne, suffit a valider toute la chaine.
+scikit-learn>=1.3
+
+# Option B : plongements neuronaux, nettement meilleurs sur la similarite
+# semantique mais lourds (PyTorch, ~2 Go) et sans binaire pour les versions
+# de Python les plus recentes. Decommenter une fois le reste en place.
+# sentence-transformers>=3.0

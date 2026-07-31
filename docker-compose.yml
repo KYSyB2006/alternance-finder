@@ -1,0 +1,42 @@
+# PostgreSQL 16 avec pgvector deja compile.
+#
+# Pourquoi cette image plutot qu'une installation locale : sur Windows,
+# pgvector doit etre compile avec les outils Microsoft Visual C++, ce qui
+# represente environ 2 Go d'outillage pour une extension de quelques
+# centaines de kilooctets. L'image officielle l'embarque deja.
+#
+# Le port hote est 5433 et non 5432, deliberement : un PostgreSQL local
+# ecoute deja sur 5432. Deux serveurs sur le meme port ne peuvent pas
+# coexister, et l'erreur qui en resulte — « port is already allocated » —
+# ne dit pas laquelle des deux instances repond quand on se connecte.
+
+services:
+  base:
+    image: pgvector/pgvector:pg16
+    container_name: alternance-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: alternance
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: alternance
+      # Encodage et collation francais, pour que la recherche plein texte
+      # et les tris se comportent comme attendu sur des offres en francais.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    ports:
+      - "5433:5432"
+    volumes:
+      # Volume nomme : les donnees survivent a un docker compose down.
+      # Utiliser « down -v » pour repartir reellement de zero.
+      - donnees_alternance:/var/lib/postgresql/data
+    healthcheck:
+      # Empeche les scripts de se connecter avant que le serveur accepte
+      # vraiment les connexions : au premier demarrage, l'initialisation
+      # du cluster prend quelques secondes pendant lesquelles le port est
+      # deja ouvert mais la base indisponible.
+      test: ["CMD-SHELL", "pg_isready -U postgres -d alternance"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  donnees_alternance:

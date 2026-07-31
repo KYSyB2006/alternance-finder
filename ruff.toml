@@ -1,0 +1,42 @@
+# Configuration de l'analyse statique.
+#
+# Le parti pris : signaler ce qui cause des bugs, pas imposer un style. Une
+# regle qui produit surtout du bruit finit ignoree, et entraine avec elle les
+# avertissements qui comptaient.
+
+line-length = 100
+target-version = "py311"
+
+exclude = [".venv", "__pycache__", "data"]
+
+[lint]
+select = [
+    "E",      # erreurs de style pycodestyle
+    "F",      # pyflakes : variables non utilisees, imports morts, noms inconnus
+    "I",      # ordre des imports
+    "B",      # bugbear : pieges frequents (mutables par defaut, boucles...)
+    "UP",     # tournures obsoletes selon la version cible
+    "SIM",    # simplifications lisibles
+]
+ignore = [
+    "E501",   # longueur de ligne : deja bornee par line-length, doublon bruyant
+    "B008",   # appel dans un argument par defaut : c'est le motif de FastAPI (Depends)
+    "UP017",  # datetime.UTC exige Python 3.11 : timezone.utc fonctionne de 3.9 a
+              # 3.14 et permet de verifier les tests sur un interpreteur plus ancien.
+              # Le gain de la forme moderne est purement cosmetique.
+    "UP042",  # StrEnum modifierait __str__ (valeur au lieu de Classe.MEMBRE) ;
+              # le gain est cosmetique, le risque de regression silencieuse reel
+]
+
+[lint.per-file-ignores]
+# Les tests inserent src/ dans sys.path avant d'importer : l'import ne peut pas
+# etre en tete de fichier, et le signaler a chaque test n'apporte rien.
+"tests/*" = ["E402"]
+"scripts/*" = ["E402"]
+# `satisfait()` enchaine quatre gardes symetriques « si incompatible -> False ».
+# Inverser la derniere en `return not (...)` la rendrait differente des trois
+# autres : la regle gagnerait une ligne et perdrait la lisibilite du motif.
+"src/recherche/filtres.py" = ["SIM103"]
+
+[format]
+quote-style = "double"

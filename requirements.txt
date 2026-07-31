@@ -1,24 +1,17 @@
-# API et service
-requests==2.32.3
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
-python-dotenv==1.0.1
+# Noyau — strictement ce qu'il faut pour collecter, stocker et chercher.
+#
+# Volontairement minimal, et sans version figée au patch près. Épingler des
+# versions exactes semble prudent, mais rend l'installation impossible dès que
+# l'interpréteur évolue : une version publiée en 2024 n'a pas de binaire
+# précompilé pour Python 3.14, et pip bascule alors sur une compilation depuis
+# les sources qui exige toute une chaîne C. Les bornes basses garantissent les
+# fonctionnalités utilisées, les bornes hautes protègent des ruptures majeures.
+#
+# Les composants optionnels sont dans des fichiers séparés, pour qu'un échec
+# d'installation sur l'un n'empêche pas le reste de fonctionner :
+#   requirements-ml.txt   encodage vectoriel
+#   requirements-api.txt  service HTTP
+#   requirements-dev.txt  tests
 
-# Base de donnees
-psycopg[binary]==3.2.1
-pgvector==0.3.3
-
-# Encodage semantique
-sentence-transformers==3.0.1
-
-# Interface et analyse
-streamlit==1.38.0
-pandas==2.2.2
-matplotlib==3.9.2
-
-# Planification
-apscheduler==3.10.4
-
-# Tests
-pytest==8.3.2
-pytest-cov==5.0.0
+requests>=2.31,<3
+psycopg[binary]>=3.1,<4
