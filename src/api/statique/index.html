@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Recherche sémantique d'offres d'alternance</title>
+<style>
+  :root{
+    --bg:#fafbfd; --surface:#fff; --surface-2:#f5f7fb;
+    --border:#e4e9f2; --border-fort:#cfd8e6;
+    --texte:#0a0e1a; --texte-doux:#4b5566; --texte-pale:#727d90;
+    --bleu:#1552e0; --bleu-vif:#2f6bff; --bleu-clair:#eef3ff; --bleu-bord:#c9dbff;
+    --ambre:#a8560a; --ambre-clair:#fff7ee; --ambre-bord:#f2e0c6;
+    --vert:#0d6f46; --vert-clair:#ecfaf3; --vert-bord:#c3e8d5;
+    --rouge:#b42318; --rouge-clair:#fef3f2;
+    --mono:'JetBrains Mono','SFMono-Regular',Consolas,monospace;
+    --sans:'Inter','Segoe UI',system-ui,-apple-system,sans-serif;
+    --ombre:0 1px 2px rgba(10,14,26,.04),0 2px 8px -2px rgba(10,14,26,.06);
+    --ombre-forte:0 12px 34px -14px rgba(10,14,26,.26);
+    --r:12px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#070a11; --surface:#0e131d; --surface-2:#141a26;
+      --border:#1b2230; --border-fort:#2b3343;
+      --texte:#f1f4fa; --texte-doux:#9aa4b6; --texte-pale:#6d7686;
+      --bleu:#5b9dff; --bleu-vif:#7db0ff; --bleu-clair:#101d33; --bleu-bord:#254069;
+      --ambre:#f0b45f; --ambre-clair:#191307; --ambre-bord:#3c2f17;
+      --vert:#4ade80; --vert-clair:#0c1f15; --vert-bord:#1d3d2b;
+      --rouge:#ff8a80; --rouge-clair:#22110f;
+      --ombre-forte:0 12px 34px -14px rgba(0,0,0,.7);
+    }
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;background:var(--bg);color:var(--texte);
+    font-family:var(--sans);line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+  }
+  .cadre{max-width:980px;margin:0 auto;padding:0 22px;}
+
+  /* ── En-tête ───────────────────────────────────────────────────────────── */
+  header{padding:30px 0 0;}
+  .barre-haut{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;}
+  h1{margin:0 0 4px;font-size:24px;font-weight:800;letter-spacing:-.6px;}
+  .sous-titre{margin:0;color:var(--texte-doux);font-size:14px;max-width:56ch;}
+  .lien-annoter{
+    display:inline-flex;align-items:center;gap:7px;flex-shrink:0;
+    padding:8px 14px;border:1px solid var(--border-fort);border-radius:999px;
+    background:var(--surface);color:var(--texte-doux);
+    font-size:13px;font-weight:600;text-decoration:none;transition:all .18s;
+  }
+  .lien-annoter:hover{border-color:var(--bleu);color:var(--bleu);transform:translateY(-1px);}
+
+  .etat{
+    display:flex;flex-wrap:wrap;gap:7px;margin-top:16px;
+    padding-bottom:20px;border-bottom:1px solid var(--border);
+  }
+  .puce{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:4px 10px;border-radius:999px;border:1px solid var(--border);
+    background:var(--surface);font-family:var(--mono);font-size:11px;color:var(--texte-pale);
+  }
+  .puce b{color:var(--texte-doux);font-weight:600;}
+  .puce.alerte{background:var(--ambre-clair);border-color:var(--ambre-bord);color:var(--ambre);}
+  .point{width:6px;height:6px;border-radius:50%;background:var(--vert);flex-shrink:0;}
+  .point.ko{background:var(--rouge);}
+
+  /* ── Recherche ─────────────────────────────────────────────────────────── */
+  .recherche{display:flex;gap:9px;margin:24px 0 12px;}
+  .champ{position:relative;flex:1;}
+  .champ svg{
+    position:absolute;left:15px;top:50%;transform:translateY(-50%);
+    width:17px;height:17px;color:var(--texte-pale);pointer-events:none;
+  }
+  input[type=text]{
+    width:100%;padding:14px 16px 14px 42px;font-size:15px;font-family:inherit;
+    background:var(--surface);color:var(--texte);
+    border:1px solid var(--border-fort);border-radius:var(--r);
+    transition:border-color .18s, box-shadow .18s;
+  }
+  input[type=text]:focus{
+    outline:none;border-color:var(--bleu);
+    box-shadow:0 0 0 3.5px var(--bleu-clair);
+  }
+  button.principal{
+    padding:0 24px;background:var(--texte);color:var(--bg);
+    border:none;border-radius:var(--r);font-size:14.5px;font-weight:650;
+    font-family:inherit;cursor:pointer;transition:opacity .18s, transform .1s;
+    white-space:nowrap;
+  }
+  button.principal:hover{opacity:.86;}
+  button.principal:active{transform:scale(.98);}
+  button.principal:disabled{opacity:.45;cursor:not-allowed;}
+
+  .suggestions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px;}
+  .suggestion{
+    padding:5px 12px;border-radius:999px;border:1px dashed var(--border-fort);
+    background:transparent;color:var(--texte-doux);
+    font-size:12.5px;font-family:inherit;cursor:pointer;transition:all .16s;
+  }
+  .suggestion:hover{border-style:solid;border-color:var(--bleu);color:var(--bleu);background:var(--bleu-clair);}
+
+  /* ── Filtres ───────────────────────────────────────────────────────────── */
+  .filtres{
+    display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;
+    padding:14px 18px;background:var(--surface-2);
+    border:1px solid var(--border);border-radius:var(--r);margin-bottom:8px;
+  }
+  .filtre{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--texte-doux);}
+  .filtre label{cursor:pointer;user-select:none;}
+  select,input[type=number],input.court{
+    padding:6px 9px;font-size:13px;font-family:inherit;
+    background:var(--surface);color:var(--texte);
+    border:1px solid var(--border-fort);border-radius:8px;
+  }
+  select:focus,input[type=number]:focus,input.court:focus{outline:none;border-color:var(--bleu);}
+  input.court{width:88px;}
+  input[type=number]{width:62px;}
+  input[type=checkbox]{width:15px;height:15px;accent-color:var(--bleu);cursor:pointer;}
+
+  .note-s2{
+    font-size:12px;color:var(--texte-pale);margin:0 0 22px;padding-left:4px;
+    display:flex;align-items:center;gap:6px;min-height:18px;
+  }
+
+  /* ── Onglets ───────────────────────────────────────────────────────────── */
+  .onglets{
+    display:inline-flex;gap:3px;padding:3px;margin-bottom:20px;
+    background:var(--surface-2);border:1px solid var(--border);border-radius:999px;
+  }
+  .onglet{
+    padding:7px 16px;background:transparent;color:var(--texte-doux);
+    border:none;border-radius:999px;font-size:13px;font-weight:600;
+    font-family:inherit;cursor:pointer;transition:all .18s;
+  }
+  .onglet[aria-selected=true]{background:var(--surface);color:var(--texte);box-shadow:var(--ombre);}
+
+  /* ── Résultats ─────────────────────────────────────────────────────────── */
+  .bloc-systeme{margin-bottom:30px;animation:apparait .3s ease both;}
+  .entete-systeme{
+    display:flex;align-items:baseline;gap:10px;margin-bottom:12px;
+    padding-bottom:9px;border-bottom:1px solid var(--border);
+  }
+  .entete-systeme h2{margin:0;font-size:14px;font-weight:700;letter-spacing:-.2px;}
+  .code-systeme{
+    font-family:var(--mono);font-size:11px;font-weight:700;
+    padding:3px 8px;border-radius:6px;background:var(--bleu-clair);
+    color:var(--bleu);border:1px solid var(--bleu-bord);
+  }
+  .explication{font-size:12.5px;color:var(--texte-pale);margin-left:auto;text-align:right;}
+
+  ol.resultats{list-style:none;margin:0;padding:0;}
+  li.resultat{
+    display:grid;grid-template-columns:34px 1fr auto;gap:14px;align-items:start;
+    padding:13px 15px;margin-bottom:7px;
+    background:var(--surface);border:1px solid var(--border);border-radius:var(--r);
+    transition:border-color .18s, transform .18s, box-shadow .18s;
+    animation:apparait .32s ease both;
+  }
+  li.resultat:hover{border-color:var(--border-fort);transform:translateX(2px);box-shadow:var(--ombre);}
+  .rang{
+    font-family:var(--mono);font-size:12px;font-weight:700;color:var(--texte-pale);
+    text-align:right;padding-top:2px;
+  }
+  .titre{font-weight:640;font-size:14.5px;letter-spacing:-.15px;margin-bottom:3px;}
+  .meta{font-size:12.5px;color:var(--texte-pale);}
+  .meta .sep{opacity:.4;margin:0 5px;}
+
+  .score{display:flex;flex-direction:column;align-items:flex-end;gap:5px;padding-top:2px;}
+  .score-valeur{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--texte-doux);}
+  .jauge{width:58px;height:4px;border-radius:2px;background:var(--border);overflow:hidden;}
+  .jauge span{display:block;height:100%;background:var(--bleu);border-radius:2px;transition:width .5s cubic-bezier(.2,.8,.2,1);}
+
+  /* ── États ─────────────────────────────────────────────────────────────── */
+  .vide,.erreur{
+    padding:26px 20px;border-radius:var(--r);text-align:center;
+    font-size:13.5px;border:1px dashed var(--border-fort);color:var(--texte-pale);
+  }
+  .erreur{
+    background:var(--rouge-clair);border-color:var(--rouge);
+    color:var(--rouge);text-align:left;border-style:solid;
+  }
+  .erreur b{display:block;margin-bottom:4px;font-size:14px;}
+  .squelette{
+    height:66px;margin-bottom:7px;border-radius:var(--r);
+    background:linear-gradient(90deg,var(--surface) 25%,var(--surface-2) 50%,var(--surface) 75%);
+    background-size:300% 100%;animation:glisse 1.3s ease-in-out infinite;
+  }
+  @keyframes glisse{0%{background-position:100% 0;}100%{background-position:-100% 0;}}
+  @keyframes apparait{from{opacity:0;transform:translateY(7px);}to{opacity:1;transform:none;}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+
+  footer{
+    margin:44px 0 30px;padding-top:20px;border-top:1px solid var(--border);
+    font-size:12.5px;color:var(--texte-pale);
+  }
+  footer code{font-family:var(--mono);font-size:11.5px;background:var(--surface-2);padding:2px 6px;border-radius:5px;}
+
+  @media (max-width:620px){
+    .recherche{flex-direction:column;}
+    button.principal{padding:13px;}
+    li.resultat{grid-template-columns:26px 1fr;}
+    .score{grid-column:2;flex-direction:row;align-items:center;gap:9px;}
+    .explication{margin-left:0;text-align:left;width:100%;}
+    .entete-systeme{flex-wrap:wrap;}
+  }
+</style>
+</head>
+<body>
+<div class="cadre">
+
+  <header>
+    <div class="barre-haut">
+      <div>
+        <h1>Recherche d'offres d'alternance</h1>
+        <p class="sous-titre">
+          Recherche en langage naturel, comparée à la référence par mots-clés.
+          Les trois systèmes restent accessibles pour que l'écart soit vérifiable.
+        </p>
+      </div>
+      <a class="lien-annoter" href="/annotation">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+          <path d="M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>
+        </svg>
+        Annoter
+      </a>
+    </div>
+    <div class="etat" id="etat"></div>
+  </header>
+
+  <div class="recherche">
+    <div class="champ">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>
+      </svg>
+      <input type="text" id="requete" placeholder="analyse de données, chargé d'études, développement web…"
+             autocomplete="off" spellcheck="false">
+    </div>
+    <button class="principal" id="lancer">Rechercher</button>
+  </div>
+
+  <div class="suggestions" id="suggestions"></div>
+
+  <div class="filtres">
+    <div class="filtre">
+      <input type="checkbox" id="alternance">
+      <label for="alternance">Alternance uniquement</label>
+    </div>
+    <div class="filtre">
+      <label for="niveau">Niveau max</label>
+      <select id="niveau">
+        <option value="">indifférent</option>
+        <option value="2">bac+2</option>
+        <option value="3">bac+3</option>
+        <option value="5">bac+5</option>
+      </select>
+    </div>
+    <div class="filtre">
+      <label for="departements">Départements</label>
+      <input type="text" class="court" id="departements" placeholder="90,25" autocomplete="off">
+    </div>
+    <div class="filtre">
+      <label for="k">Résultats</label>
+      <input type="number" id="k" value="10" min="1" max="50">
+    </div>
+  </div>
+  <p class="note-s2" id="note-s2"></p>
+
+  <div class="onglets" role="tablist">
+    <button class="onglet" role="tab" data-mode="auto" aria-selected="true">Meilleur système</button>
+    <button class="onglet" role="tab" data-mode="comparer" aria-selected="false">Comparer les trois</button>
+  </div>
+
+  <div id="sortie"></div>
+
+  <footer>
+    Les filtres symboliques n'activent le système <code>S2</code> que s'ils sont renseignés ;
+    sinon <code>S1</code> répond seul. Une information absente d'une offre ne la disqualifie
+    jamais — on n'écarte pas sur une lecture qu'on n'a pas su faire.
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const sortie = $("sortie");
+  let mode = "auto";
+  let enCours = false;
+
+  const EXEMPLES = [
+    "analyse de données",
+    "chargé d'études statistiques",
+    "développement web",
+    "intelligence artificielle",
+    "contrôle de gestion"
+  ];
+
+  const LIBELLES = {
+    S0: ["Mots-clés", "la référence à battre — exige la présence littérale des mots"],
+    S1: ["Sémantique", "proximité de sens, sans exiger les mêmes mots"],
+    S2: ["Sémantique + filtres", "S1, puis application des contraintes symboliques"]
+  };
+
+  function echapper(texte){
+    const d = document.createElement("div");
+    d.textContent = texte == null ? "" : String(texte);
+    return d.innerHTML;
+  }
+
+  /* ── Filtres ─────────────────────────────────────────────────────────── */
+
+  function contraintes(){
+    const p = new URLSearchParams();
+    if ($("alternance").checked) p.set("alternance_uniquement", "true");
+    if ($("niveau").value) p.set("niveau_maximum", $("niveau").value);
+    const deps = $("departements").value.trim();
+    if (deps) p.set("departements", deps);
+    return p;
+  }
+
+  function aDesContraintes(){
+    return [...contraintes().keys()].length > 0;
+  }
+
+  function majNoteS2(){
+    $("note-s2").textContent = aDesContraintes()
+      ? "S2 est actif : les filtres s'appliquent après la recherche sémantique."
+      : "Aucun filtre : S2 n'a rien à appliquer et n'apparaîtra pas dans la comparaison.";
+  }
+
+  /* ── Rendu ───────────────────────────────────────────────────────────── */
+
+  function rendreListe(resultats){
+    if (!resultats.length){
+      return '<div class="vide">Aucun résultat. Le corpus est peut-être trop restreint, '
+           + 'ou les filtres trop stricts.</div>';
+    }
+    return '<ol class="resultats">' + resultats.map((r, i) => {
+      const lieu = [r.entreprise, r.commune].filter(Boolean)
+        .map(echapper).join('<span class="sep">·</span>');
+      const pc = Math.max(0, Math.min(100, Math.round(r.score * 100)));
+      return `<li class="resultat" style="animation-delay:${i * 22}ms">
+        <div class="rang">${r.rang}</div>
+        <div>
+          <div class="titre">${echapper(r.intitule)}</div>
+          <div class="meta">${lieu || "lieu non précisé"}</div>
+        </div>
+        <div class="score">
+          <span class="score-valeur">${r.score.toFixed(3)}</span>
+          <span class="jauge"><span style="width:${pc}%"></span></span>
+        </div>
+      </li>`;
+    }).join("") + "</ol>";
+  }
+
+  function rendreBloc(code, resultats){
+    const [nom, explication] = LIBELLES[code] || [code, ""];
+    return `<section class="bloc-systeme">
+      <div class="entete-systeme">
+        <span class="code-systeme">${code}</span>
+        <h2>${nom}</h2>
+        <span class="explication">${explication}</span>
+      </div>
+      ${rendreListe(resultats)}
+    </section>`;
+  }
+
+  function squelette(n){
+    return Array.from({length:n}, () => '<div class="squelette"></div>').join("");
+  }
+
+  function erreur(titre, detail){
+    sortie.innerHTML = `<div class="erreur"><b>${echapper(titre)}</b>${echapper(detail)}</div>`;
+  }
+
+  /* ── Recherche ───────────────────────────────────────────────────────── */
+
+  async function chercher(){
+    const q = $("requete").value.trim();
+    if (!q || enCours) return;
+
+    enCours = true;
+    $("lancer").disabled = true;
+    sortie.innerHTML = squelette(4);
+
+    const p = contraintes();
+    p.set("q", q);
+    const k = $("k").value || "10";
+
+    try {
+      let html;
+      if (mode === "comparer"){
+        p.set("k", k);
+        const r = await fetch("/comparer?" + p);
+        if (!r.ok) throw new Error(await lireErreur(r));
+        const corps = await r.json();
+        // Ordre impose : la reference d'abord, pour que l'ecart se lise
+        // dans le sens de la lecture plutot que dans l'ordre du serveur.
+        html = ["S0","S1","S2"]
+          .filter(c => corps.systemes[c])
+          .map(c => rendreBloc(c, corps.systemes[c])).join("");
+      } else {
+        const systeme = aDesContraintes() ? "S2" : "S1";
+        p.set("systeme", systeme);
+        p.set("k", k);
+        const r = await fetch("/recherche?" + p);
+        if (!r.ok) throw new Error(await lireErreur(r));
+        const corps = await r.json();
+        html = rendreBloc(corps.systeme, corps.resultats);
+      }
+      sortie.innerHTML = html;
+    } catch (e){
+      erreur("La recherche a échoué", e.message);
+    } finally {
+      enCours = false;
+      $("lancer").disabled = false;
+    }
+  }
+
+  async function lireErreur(reponse){
+    try {
+      const corps = await reponse.json();
+      return corps.detail ? JSON.stringify(corps.detail) : "HTTP " + reponse.status;
+    } catch { return "HTTP " + reponse.status; }
+  }
+
+  /* ── Santé ───────────────────────────────────────────────────────────── */
+
+  async function sante(){
+    const etat = $("etat");
+    try {
+      const r = await fetch("/sante");
+      const s = await r.json();
+      const morceaux = [
+        `<span class="puce"><span class="point"></span>service <b>en ligne</b></span>`
+      ];
+      if (s.encodeur) morceaux.push(`<span class="puce">encodeur <b>${echapper(s.encodeur)}</b></span>`);
+      if (s.corpus != null) morceaux.push(`<span class="puce">corpus <b>${s.corpus}</b> offres</span>`);
+      if (s.index_vectoriel != null){
+        morceaux.push(s.index_vectoriel
+          ? `<span class="puce">index <b>pgvector</b></span>`
+          : `<span class="puce alerte">sans index — comparaison exhaustive</span>`);
+      }
+      if (!s.moteur_configure){
+        morceaux.push(`<span class="puce alerte">moteur non configuré</span>`);
+      }
+      etat.innerHTML = morceaux.join("");
+    } catch {
+      etat.innerHTML = `<span class="puce alerte"><span class="point ko"></span>service injoignable</span>`;
+    }
+  }
+
+  /* ── Câblage ─────────────────────────────────────────────────────────── */
+
+  $("suggestions").innerHTML = EXEMPLES
+    .map(e => `<button class="suggestion" type="button">${echapper(e)}</button>`).join("");
+
+  $("suggestions").addEventListener("click", (ev) => {
+    const b = ev.target.closest(".suggestion");
+    if (!b) return;
+    $("requete").value = b.textContent;
+    chercher();
+  });
+
+  document.querySelectorAll(".onglet").forEach(onglet => {
+    onglet.addEventListener("click", () => {
+      document.querySelectorAll(".onglet").forEach(o => o.setAttribute("aria-selected", "false"));
+      onglet.setAttribute("aria-selected", "true");
+      mode = onglet.dataset.mode;
+      if ($("requete").value.trim()) chercher();
+    });
+  });
+
+  $("lancer").addEventListener("click", chercher);
+  $("requete").addEventListener("keydown", e => { if (e.key === "Enter") chercher(); });
+  ["alternance","niveau","departements"].forEach(id =>
+    $(id).addEventListener("change", majNoteS2));
+
+  majNoteS2();
+  sante();
+  $("requete").focus();
+})();
+</script>
+</body>
+</html>
