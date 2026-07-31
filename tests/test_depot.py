@@ -4,12 +4,11 @@ Une connexion simulée enregistre le SQL émis et rejoue des résultats programm
 On vérifie ainsi le contrat qui compte — présence du ON CONFLICT, nombre de
 paramètres, découpage en lots, comptage inséré/ignoré — sans serveur PostgreSQL.
 
-Un test d'intégration réel figure en fin de fichier : il s'ignore
-automatiquement si aucune base n'est accessible.
+Aucun test d'intégration ici : ils vivent tous dans `test_integration.py`, qui
+détient la fixture appliquant les migrations. Voir la note en fin de fichier.
 """
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -56,11 +55,14 @@ class FausseConnexion:
 
 
 def offres(n, prefixe="P"):
-    return [Offre(source_id=str(i), intitule=f"{prefixe} {i}",
-                  entreprise="Acme", commune="Belfort") for i in range(n)]
+    return [
+        Offre(source_id=str(i), intitule=f"{prefixe} {i}", entreprise="Acme", commune="Belfort")
+        for i in range(n)
+    ]
 
 
 # ── ResultatInsertion ────────────────────────────────────────────────────────
+
 
 def test_resultat_calcule_le_taux():
     r = ResultatInsertion(inserees=7, ignorees=3)
@@ -77,6 +79,7 @@ def test_resultat_lisible():
 
 
 # ── Insertion ────────────────────────────────────────────────────────────────
+
 
 def test_lot_vide_n_emet_aucun_sql():
     connexion = FausseConnexion()
@@ -132,8 +135,13 @@ def test_decoupage_en_lots(monkeypatch):
 
 def test_ordre_des_valeurs_suit_les_colonnes():
     connexion = FausseConnexion(resultats=[[(1,)]])
-    offre = Offre(source_id="ABC", intitule="Data Analyst",
-                  entreprise="Acme", commune="Belfort", code_rome="M1403")
+    offre = Offre(
+        source_id="ABC",
+        intitule="Data Analyst",
+        entreprise="Acme",
+        commune="Belfort",
+        code_rome="M1403",
+    )
 
     DepotOffres(connexion).enregistrer([offre])
 
@@ -146,11 +154,14 @@ def test_ordre_des_valeurs_suit_les_colonnes():
 
 # ── Journal des essais ───────────────────────────────────────────────────────
 
+
 def test_journaliser_serialise_la_requete_en_json():
     connexion = FausseConnexion()
     DepotOffres(connexion).journaliser_essai(
         {"mots_cles": "data", "code_rome": "M1403"},
-        nb_offres_recues=40, nb_offres_neuves=28, cout_appels=2,
+        nb_offres_recues=40,
+        nb_offres_neuves=28,
+        cout_appels=2,
     )
 
     sql, params = connexion.journal[0]
@@ -168,6 +179,7 @@ def test_journaliser_accepte_les_accents():
 
 # ── Lecture ──────────────────────────────────────────────────────────────────
 
+
 def test_compter():
     connexion = FausseConnexion(resultats=[[(42,)]])
     assert DepotOffres(connexion).compter() == 42
@@ -179,10 +191,14 @@ def test_compter_base_vide():
 
 
 def test_sans_vecteur_assemble_le_texte():
-    connexion = FausseConnexion(resultats=[[
-        (1, "Data Analyst", "Description longue"),
-        (2, "Data Engineer", None),
-    ]])
+    connexion = FausseConnexion(
+        resultats=[
+            [
+                (1, "Data Analyst", "Description longue"),
+                (2, "Data Engineer", None),
+            ]
+        ]
+    )
 
     resultats = DepotOffres(connexion).sans_vecteur()
 
@@ -197,14 +213,18 @@ def test_sans_vecteur_tronque_les_descriptions():
 
 
 def test_rendement_calcule_par_appel():
-    connexion = FausseConnexion(resultats=[[
-        ({"mots_cles": "data"}, 4, 8, 120, 30, "2026-07-20"),
-        ({"mots_cles": "ia"}, 2, 4, 4, 0, "2026-07-21"),
-    ]])
+    connexion = FausseConnexion(
+        resultats=[
+            [
+                ({"mots_cles": "data"}, 4, 8, 120, 30, "2026-07-20"),
+                ({"mots_cles": "ia"}, 2, 4, 4, 0, "2026-07-21"),
+            ]
+        ]
+    )
 
     stats = DepotOffres(connexion).rendement_par_requete()
 
-    assert stats[0]["rendement"] == pytest.approx(15.0)   # 120 neuves / 8 appels
+    assert stats[0]["rendement"] == pytest.approx(15.0)  # 120 neuves / 8 appels
     assert stats[1]["rendement"] == pytest.approx(1.0)
     assert stats[0]["pertinentes_total"] == 30
 
@@ -221,37 +241,31 @@ def test_rendement_cout_nul_ne_divise_pas_par_zero():
     assert DepotOffres(connexion).rendement_par_requete()[0]["rendement"] == 0.0
 
 
-# ── Intégration réelle (ignorée sans base) ───────────────────────────────────
+# ── Note sur les tests d'intégration ─────────────────────────────────────────
+#
+# Ce fichier n'en contient plus. Il en hébergeait un — la contrainte UNIQUE
+# rejette les doublons — qui supposait le schéma déjà appliqué sans jamais
+# l'appliquer lui-même. Il ne passait donc que si un autre fichier de tests
+# avait migré la base avant lui.
+#
+# La dépendance était invisible en local, où l'on travaille sur une base déjà
+# initialisée, mais fatale en intégration continue : `pytest -m integration`
+# collecte les fichiers par ordre alphabétique, et `test_depot` précède
+# `test_integration`, seul détenteur de la fixture qui applique les migrations.
+#
+# `test_integration.py::test_contrainte_unique_rejette_les_doublons` couvre
+# exactement la même propriété, sur une base remise à neuf à chaque test.
+# Un test qui ne passe que dans un certain ordre ne prouve rien de plus qu'un
+# test absent — il coûte simplement plus cher à diagnostiquer.
 
-@pytest.mark.integration
-def test_insertion_reelle_rejette_les_doublons():
-    """Vérifie que la contrainte UNIQUE fait bien son travail.
 
-    Ne s'exécute que si PGDATABASE est défini et la base joignable :
-        PGDATABASE=alternance python -m pytest -m integration
-    """
-    if not os.environ.get("PGDATABASE"):
-        pytest.skip("PGDATABASE non defini")
-    psycopg = pytest.importorskip("psycopg")
+def test_compter_sans_vecteur():
+    """Sert a annoncer le travail restant avant une indexation longue."""
+    connexion = FausseConnexion(resultats=[[(17,)]])
+    assert DepotOffres(connexion).compter_sans_vecteur() == 17
+    assert "vecteur IS NULL" in connexion.journal[0][0]
 
-    try:
-        connexion = psycopg.connect(autocommit=True)
-    except Exception as erreur:  # pragma: no cover
-        pytest.skip(f"base injoignable : {erreur}")
 
-    with connexion:
-        depot = DepotOffres(connexion)
-        lot = [Offre(source_id="T1", intitule="Test Doublon",
-                     entreprise="TestCorp", commune="Belfort")]
-
-        with connexion.cursor() as curseur:
-            curseur.execute("DELETE FROM offre WHERE entreprise = 'TestCorp'")
-
-        premier = depot.enregistrer(lot)
-        second = depot.enregistrer(lot)          # meme empreinte
-
-        assert premier.inserees == 1
-        assert second.inserees == 0 and second.ignorees == 1
-
-        with connexion.cursor() as curseur:
-            curseur.execute("DELETE FROM offre WHERE entreprise = 'TestCorp'")
+def test_compter_sans_vecteur_tout_indexe():
+    connexion = FausseConnexion(resultats=[[]])
+    assert DepotOffres(connexion).compter_sans_vecteur() == 0

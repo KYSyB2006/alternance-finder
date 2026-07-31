@@ -15,8 +15,11 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Iterable, Sequence
+from typing import Any
+
+from stockage_vectoriel import DialecteVectoriel, dialecte_pour
 
 from .normalisation import Offre
 
@@ -26,9 +29,18 @@ logger = logging.getLogger(__name__)
 TAILLE_LOT = 500
 
 COLONNES = (
-    "source_id", "empreinte", "intitule", "description", "entreprise",
-    "code_rome", "type_contrat", "commune", "code_postal",
-    "latitude", "longitude", "date_publication",
+    "source_id",
+    "empreinte",
+    "intitule",
+    "description",
+    "entreprise",
+    "code_rome",
+    "type_contrat",
+    "commune",
+    "code_postal",
+    "latitude",
+    "longitude",
+    "date_publication",
 )
 
 
@@ -48,21 +60,32 @@ class ResultatInsertion:
         return self.ignorees / self.recues if self.recues else 0.0
 
     def __str__(self) -> str:
-        return (f"{self.inserees} inserees, {self.ignorees} ignorees "
-                f"({self.taux_doublons:.1%} de doublons)")
+        return (
+            f"{self.inserees} inserees, {self.ignorees} ignorees "
+            f"({self.taux_doublons:.1%} de doublons)"
+        )
 
 
 def _valeurs(offre: Offre) -> tuple[Any, ...]:
     return (
-        offre.source_id, offre.empreinte, offre.intitule, offre.description,
-        offre.entreprise, offre.code_rome, offre.type_contrat, offre.commune,
-        offre.code_postal, offre.latitude, offre.longitude, offre.date_publication,
+        offre.source_id,
+        offre.empreinte,
+        offre.intitule,
+        offre.description,
+        offre.entreprise,
+        offre.code_rome,
+        offre.type_contrat,
+        offre.commune,
+        offre.code_postal,
+        offre.latitude,
+        offre.longitude,
+        offre.date_publication,
     )
 
 
 def _lots(elements: Sequence[Any], taille: int) -> Iterable[Sequence[Any]]:
     for debut in range(0, len(elements), taille):
-        yield elements[debut:debut + taille]
+        yield elements[debut : debut + taille]
 
 
 class DepotOffres:
@@ -73,8 +96,18 @@ class DepotOffres:
     une connexion simulée.
     """
 
-    def __init__(self, connexion: Any) -> None:
+    def __init__(self, connexion: Any, dialecte: DialecteVectoriel | None = None) -> None:
         self.connexion = connexion
+        # Detecte a la construction plutot qu'a chaque requete : le schema ne
+        # change pas en cours d'execution, et l'interrogation du catalogue a
+        # un cout non nul.
+        self._dialecte = dialecte
+
+    @property
+    def dialecte(self) -> DialecteVectoriel:
+        if self._dialecte is None:
+            self._dialecte = dialecte_pour(self.connexion)
+        return self._dialecte
 
     # ── Écriture ─────────────────────────────────────────────────────────────
 
@@ -125,8 +158,13 @@ class DepotOffres:
                 "INSERT INTO essai_collecte "
                 "(requete, nb_offres_recues, nb_offres_neuves, nb_pertinentes, cout_appels) "
                 "VALUES (%s, %s, %s, %s, %s)",
-                (json.dumps(requete, ensure_ascii=False), nb_offres_recues,
-                 nb_offres_neuves, nb_pertinentes, cout_appels),
+                (
+                    json.dumps(requete, ensure_ascii=False),
+                    nb_offres_recues,
+                    nb_offres_neuves,
+                    nb_pertinentes,
+                    cout_appels,
+                ),
             )
 
     # ── Lecture ──────────────────────────────────────────────────────────────
@@ -143,6 +181,12 @@ class DepotOffres:
         Renvoie (id, texte à encoder). Permet de reprendre un encodage
         interrompu sans tout recalculer — l'encodage est l'opération la plus
         coûteuse de la chaîne.
+
+        La construction du texte passe par `Offre.texte_a_encoder` plutôt que
+        par une concaténation locale : c'est ce qui garantit que le texte
+        encodé ici est identique à celui produit ailleurs, HTML retiré compris.
+        Dupliquer cette logique reviendrait à encoder deux corpus légèrement
+        différents selon le chemin emprunté.
         """
         with self.connexion.cursor() as curseur:
             curseur.execute(
@@ -154,9 +198,36 @@ class DepotOffres:
 
         resultats: list[tuple[int, str]] = []
         for identifiant, intitule, description in lignes:
-            texte = intitule if not description else f"{intitule}\n{description[:1500]}"
-            resultats.append((int(identifiant), texte))
+            provisoire = Offre(source_id="", intitule=intitule or "", description=description)
+            resultats.append((int(identifiant), provisoire.texte_a_encoder()))
         return resultats
+
+    def enregistrer_vecteurs(self, vecteurs: Sequence[tuple[int, Sequence[float]]]) -> int:
+        """Écrit les vecteurs calculés, par identifiant d'offre.
+
+        Le format texte `[0.1,0.2,…]` est celui qu'attend pgvector en entrée ;
+        il évite d'imposer l'adaptateur `pgvector.psycopg` à l'appelant, ce qui
+        garde la couche de dépôt utilisable avec une connexion simulée.
+
+        Renvoie le nombre de lignes mises à jour.
+        """
+        if not vecteurs:
+            return 0
+
+        misesajour = 0
+        with self.connexion.cursor() as curseur:
+            for lot in _lots(vecteurs, TAILLE_LOT):
+                sql = self.dialecte.sql_maj_vecteur()
+                for identifiant, vecteur in lot:
+                    curseur.execute(sql, (self.dialecte.parametre(vecteur), identifiant))
+                    misesajour += 1
+        return misesajour
+
+    def compter_sans_vecteur(self) -> int:
+        with self.connexion.cursor() as curseur:
+            curseur.execute("SELECT COUNT(*) FROM offre WHERE vecteur IS NULL")
+            ligne = curseur.fetchone()
+            return int(ligne[0]) if ligne else 0
 
     def rendement_par_requete(self) -> list[dict[str, Any]]:
         """Statistiques agrégées par requête, consommées par l'agent de veille."""
@@ -175,13 +246,15 @@ class DepotOffres:
         stats = []
         for requete, nb_essais, cout, neuves, pertinentes, dernier in lignes:
             cout = int(cout or 0)
-            stats.append({
-                "requete": requete if isinstance(requete, dict) else json.loads(requete),
-                "nb_essais": int(nb_essais),
-                "cout_total": cout,
-                "neuves_total": int(neuves or 0),
-                "pertinentes_total": int(pertinentes or 0),
-                "rendement": (int(neuves or 0) / cout) if cout else 0.0,
-                "dernier_essai": dernier,
-            })
+            stats.append(
+                {
+                    "requete": requete if isinstance(requete, dict) else json.loads(requete),
+                    "nb_essais": int(nb_essais),
+                    "cout_total": cout,
+                    "neuves_total": int(neuves or 0),
+                    "pertinentes_total": int(pertinentes or 0),
+                    "rendement": (int(neuves or 0) / cout) if cout else 0.0,
+                    "dernier_essai": dernier,
+                }
+            )
         return stats

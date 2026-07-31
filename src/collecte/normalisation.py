@@ -13,6 +13,7 @@ c'est précisément ce qui varie entre deux republications de la même offre.
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -34,6 +35,27 @@ def retirer_accents(texte: str) -> str:
     """
     decompose = unicodedata.normalize("NFD", texte)
     return "".join(c for c in decompose if unicodedata.category(c) != "Mn")
+
+
+def nettoyer_html(texte: str | None) -> str:
+    """Retire le balisage et décode les entités, en préservant le texte naturel.
+
+    À distinguer de `normaliser` : ici on garde la casse, les accents et la
+    ponctuation, parce que ce texte part vers le modèle d'encodage. Un encodeur
+    exploite ces signaux — « Data Analyst » et « data analyst » ne sont pas
+    strictement équivalents pour lui, et la ponctuation porte la structure des
+    phrases.
+
+    En revanche les balises doivent disparaître : « <p> » deviendrait un jeton
+    à part entière et diluerait le vecteur sans rien apporter de sémantique.
+    Les descriptions de l'API contiennent systématiquement du HTML.
+    """
+    if not texte:
+        return ""
+    sans_balises = _BALISE_HTML.sub(" ", texte)
+    decode = html.unescape(sans_balises)  # &nbsp; &eacute; &amp;…
+    decode = decode.replace("\xa0", " ")  # espace insécable
+    return _ESPACES.sub(" ", decode).strip()
 
 
 def normaliser(texte: str | None) -> str:
@@ -102,16 +124,19 @@ class Offre:
     def texte_a_encoder(self) -> str:
         """Texte soumis au modèle d'encodage.
 
-        L'intitulé est répété en tête parce qu'il porte l'essentiel du signal
+        L'intitulé vient en tête parce qu'il porte l'essentiel du signal
         sémantique, alors que la description contient beaucoup de passages
         génériques (« rejoignez une équipe dynamique ») qui diluent le vecteur.
-        La description est tronquée : au-delà de quelques centaines de mots, la
-        plupart des encodeurs tronquent de toute façon.
+
+        Le HTML est retiré ici et pas ailleurs : c'est le dernier point de
+        passage avant le modèle. La troncature intervient après nettoyage,
+        sinon on couperait au milieu d'une balise et le compte de caractères
+        utiles serait faussé.
         """
-        morceaux = [self.intitule]
+        morceaux = [nettoyer_html(self.intitule)]
         if self.description:
-            morceaux.append(self.description[:1500])
-        return "\n".join(morceaux)
+            morceaux.append(nettoyer_html(self.description)[:1500])
+        return "\n".join(m for m in morceaux if m)
 
 
 def depuis_reponse_api(brut: dict[str, Any]) -> Offre:

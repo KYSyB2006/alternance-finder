@@ -74,18 +74,25 @@ def cache(tmp_path):
 
 # ── Requete ──────────────────────────────────────────────────────────────────
 
+
 def test_parametres_omet_les_champs_vides():
     assert Requete(mots_cles="data").parametres() == {"motsCles": "data"}
 
 
 def test_parametres_complets():
     params = Requete(
-        mots_cles="data", code_rome="M1403", departement="90",
-        type_contrat="CDD", publiee_depuis=7,
+        mots_cles="data",
+        code_rome="M1403",
+        departement="90",
+        type_contrat="CDD",
+        publiee_depuis=7,
     ).parametres()
     assert params == {
-        "motsCles": "data", "codeROME": "M1403", "departement": "90",
-        "typeContrat": "CDD", "publieeDepuis": 7,
+        "motsCles": "data",
+        "codeROME": "M1403",
+        "departement": "90",
+        "typeContrat": "CDD",
+        "publieeDepuis": 7,
     }
 
 
@@ -102,6 +109,7 @@ def test_requete_utilisable_comme_cle_de_dictionnaire():
 
 
 # ── Jeton ────────────────────────────────────────────────────────────────────
+
 
 def test_jeton_demande_une_seule_fois_si_valide(cache):
     session = FausseSession(reponses_get=[FausseReponse(200, page(1)), FausseReponse(204)])
@@ -135,13 +143,16 @@ def test_jeton_conserve_si_encore_large(cache):
 
 # ── Quotas et erreurs ────────────────────────────────────────────────────────
 
+
 def test_reessai_apres_429_puis_succes(cache, monkeypatch):
     monkeypatch.setattr("collecte.client.time.sleep", lambda _: None)
-    session = FausseSession(reponses_get=[
-        FausseReponse(429, headers={"Retry-After": "1"}),
-        FausseReponse(200, page(2)),
-        FausseReponse(204),
-    ])
+    session = FausseSession(
+        reponses_get=[
+            FausseReponse(429, headers={"Retry-After": "1"}),
+            FausseReponse(200, page(2)),
+            FausseReponse(204),
+        ]
+    )
     client = ClientFranceTravail("id", "secret", cache=cache, session=session)
 
     resultats = client.collecter(Requete(mots_cles="data"), maximum=150)
@@ -161,11 +172,13 @@ def test_429_persistant_leve_quota_depasse(cache, monkeypatch):
 
 def test_reessai_sur_erreur_serveur(cache, monkeypatch):
     monkeypatch.setattr("collecte.client.time.sleep", lambda _: None)
-    session = FausseSession(reponses_get=[
-        FausseReponse(503),
-        FausseReponse(200, page(1)),
-        FausseReponse(204),
-    ])
+    session = FausseSession(
+        reponses_get=[
+            FausseReponse(503),
+            FausseReponse(200, page(1)),
+            FausseReponse(204),
+        ]
+    )
     client = ClientFranceTravail("id", "secret", cache=cache, session=session)
 
     assert len(client.collecter(Requete(mots_cles="data"), maximum=150)) == 1
@@ -180,8 +193,11 @@ def test_204_signifie_aucun_resultat(cache):
 
 # ── Pagination ───────────────────────────────────────────────────────────────
 
+
 def test_pagination_s_arrete_sur_page_incomplete(cache):
-    session = FausseSession(reponses_get=[FausseReponse(200, page(150)), FausseReponse(200, page(20))])
+    session = FausseSession(
+        reponses_get=[FausseReponse(200, page(150)), FausseReponse(200, page(20))]
+    )
     client = ClientFranceTravail("id", "secret", cache=cache, session=session)
 
     resultats = client.collecter(Requete(mots_cles="data"), maximum=400)
@@ -209,8 +225,11 @@ def test_intervalle_range_correct(cache):
 
 # ── Cache ────────────────────────────────────────────────────────────────────
 
+
 def test_cache_ecrit_chaque_page(cache, tmp_path):
-    session = FausseSession(reponses_get=[FausseReponse(200, page(150)), FausseReponse(200, page(3))])
+    session = FausseSession(
+        reponses_get=[FausseReponse(200, page(150)), FausseReponse(200, page(3))]
+    )
     client = ClientFranceTravail("id", "secret", cache=cache, session=session)
 
     client.collecter(Requete(mots_cles="data"), maximum=400)

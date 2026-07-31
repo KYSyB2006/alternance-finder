@@ -1,10 +1,12 @@
 -- Migration 001 — schéma initial
--- Prérequis : PostgreSQL 16 avec l'extension pgvector disponible
+-- Prérequis : PostgreSQL 14+. Aucune extension requise ici.
 -- Exécution :  psql -d alternance -f db/migrations/001_schema_initial.sql
+--
+-- La colonne des vecteurs n'est PAS créée ici : son type dépend de la
+-- disponibilité de pgvector, tranchée par la migration 003. Séparer les deux
+-- permet d'installer le projet sur un PostgreSQL standard, sans extension.
 
 BEGIN;
-
-CREATE EXTENSION IF NOT EXISTS vector;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Offres normalisées. L'unicité de l'empreinte est garantie par la base et non
@@ -26,21 +28,13 @@ CREATE TABLE IF NOT EXISTS offre (
     longitude         DOUBLE PRECISION,
     date_publication  TIMESTAMPTZ,
     date_collecte     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    vecteur           vector(384),
     CONSTRAINT uq_offre_empreinte UNIQUE (empreinte)
 );
 
 COMMENT ON COLUMN offre.empreinte IS
     'SHA-256 de intitule|entreprise|commune normalises (minuscules, sans accents ni ponctuation)';
-COMMENT ON COLUMN offre.vecteur IS
-    'Dimension a ajuster selon le modele retenu au jalon J8 (384 pour MiniLM-L12)';
-
 CREATE INDEX IF NOT EXISTS idx_offre_rome ON offre (code_rome);
 CREATE INDEX IF NOT EXISTS idx_offre_date ON offre (date_publication DESC);
-
--- Index vectoriel : à créer une fois le corpus chargé, la construction sur
--- table vide n'a pas de sens et sera de toute façon reconstruite.
--- CREATE INDEX idx_offre_vecteur ON offre USING hnsw (vecteur vector_cosine_ops);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Journal des appels : c'est la mémoire de l'agent de veille. Sans cette table,

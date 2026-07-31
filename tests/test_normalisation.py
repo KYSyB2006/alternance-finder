@@ -18,12 +18,13 @@ from collecte.normalisation import (  # noqa: E402
     calculer_empreinte,
     dedupliquer,
     depuis_reponse_api,
+    nettoyer_html,
     normaliser,
     retirer_accents,
 )
 
-
 # ── Normalisation ────────────────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize(
     "entree,attendu",
@@ -47,6 +48,7 @@ def test_retirer_accents_couvre_les_cas_francais():
 
 
 # ── Empreinte ────────────────────────────────────────────────────────────────
+
 
 def test_empreinte_insensible_aux_accents_et_a_la_casse():
     """Le cas le plus fréquent : la même offre ressaisie sans accents."""
@@ -91,6 +93,7 @@ def test_empreinte_est_deterministe():
 
 # ── Modèle Offre ─────────────────────────────────────────────────────────────
 
+
 def test_offre_calcule_son_empreinte_a_la_construction():
     offre = Offre(source_id="1", intitule="Data Analyst", entreprise="Acme", commune="Belfort")
     assert offre.empreinte == calculer_empreinte("Data Analyst", "Acme", "Belfort")
@@ -111,6 +114,65 @@ def test_texte_a_encoder_tronque_les_longues_descriptions():
 def test_texte_a_encoder_sans_description():
     offre = Offre(source_id="1", intitule="Data Analyst")
     assert offre.texte_a_encoder() == "Data Analyst"
+
+
+def test_texte_a_encoder_retire_le_html():
+    """Régression : les balises partaient telles quelles vers l'encodeur.
+
+    Détecté par le test d'intégration, invisible en test unitaire tant qu'on
+    ne regardait pas le texte réellement produit.
+    """
+    offre = Offre(
+        source_id="1",
+        intitule="<b>Data Analyst</b>",
+        description="<p>Analyses de <strong>données</strong>.</p>",
+    )
+    texte = offre.texte_a_encoder()
+    assert "<" not in texte and ">" not in texte
+    assert "Data Analyst" in texte
+    assert "données" in texte
+
+
+def test_texte_a_encoder_preserve_casse_et_accents():
+    """À l'inverse de l'empreinte, l'encodage a besoin du texte naturel."""
+    offre = Offre(source_id="1", intitule="Chargé d'Études Statistiques")
+    assert offre.texte_a_encoder() == "Chargé d'Études Statistiques"
+
+
+def test_texte_a_encoder_tronque_apres_nettoyage():
+    """Tronquer avant nettoyage couperait au milieu d'une balise."""
+    description = "<p>" + ("mot " * 2000) + "</p>"
+    texte = Offre(source_id="1", intitule="T", description=description).texte_a_encoder()
+    assert "<" not in texte
+    assert len(texte) <= 1502
+
+
+# ── Nettoyage HTML ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "entree,attendu",
+    [
+        ("<p>Bonjour</p>", "Bonjour"),
+        ("<div class='x'>Data</div>", "Data"),
+        ("Analyses&nbsp;de&nbsp;données", "Analyses de données"),
+        ("Recherche &amp; développement", "Recherche & développement"),
+        ("Caf&eacute;", "Café"),
+        ("<br/>Ligne<br/>Suite", "Ligne Suite"),
+        ("  espaces   multiples  ", "espaces multiples"),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_nettoyer_html(entree, attendu):
+    assert nettoyer_html(entree) == attendu
+
+
+def test_nettoyer_html_conserve_la_ponctuation_et_la_casse():
+    """C'est ce qui distingue nettoyer_html de normaliser."""
+    entree = "<p>Data Analyst (H/F) — CDD, 12 mois.</p>"
+    assert nettoyer_html(entree) == "Data Analyst (H/F) — CDD, 12 mois."
+    assert normaliser(entree) == "data analyst h f cdd 12 mois"
 
 
 # ── Conversion depuis l'API ──────────────────────────────────────────────────
@@ -164,6 +226,7 @@ def test_conversion_intitule_manquant_a_un_repli():
 
 
 # ── Déduplication ────────────────────────────────────────────────────────────
+
 
 def test_dedupliquer_garde_la_premiere_occurrence():
     a = Offre(source_id="1", intitule="Data Analyst", entreprise="Acme", commune="Belfort")
