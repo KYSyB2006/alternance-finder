@@ -277,7 +277,7 @@ invisible. Les deux modes doivent produire des scores identiques.
 | `unitaires` | la suite sur Python 3.11, 3.12 et 3.13 |
 | `integration` | le parcours complet sur `pgvector/pgvector:pg16` **et** `postgres:16` |
 | `qualite` | `ruff check` et `ruff format --check` |
-| `migrations` | les migrations s'appliquent **et** se rejouent sans erreur |
+| `migrations` | les **deux** variantes 003 s'appliquent et se rejouent |
 
 Le travail `integration` ne se contente pas de lancer des tests : il rejoue le produit. Les onze
 points d'entrée sont importés, la chaîne complète est exécutée — préparation, recherche, plan de

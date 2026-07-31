@@ -21,6 +21,11 @@ jobs:
   unitaires:
     name: Unitaires · Python ${{ matrix.python }}
     runs-on: ubuntu-latest
+    # La suite tourne en quelques secondes. Dix minutes laissent de la marge a
+    # l'installation des dependances tout en arretant net un blocage : sans
+    # cela, un test qui attend indefiniment consomme six heures de quota avant
+    # que GitHub ne l'interrompe, et l'echec n'apprend rien.
+    timeout-minutes: 10
     strategy:
       fail-fast: false          # un echec sur 3.13 ne masque pas l'etat de 3.11
       matrix:
@@ -56,6 +61,8 @@ jobs:
   integration:
     name: Integration · ${{ matrix.nom }}
     runs-on: ubuntu-latest
+    # Plus long : base, encodage du corpus, service HTTP, evaluation.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -273,6 +280,7 @@ jobs:
   qualite:
     name: Qualite
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
 
@@ -282,7 +290,11 @@ jobs:
           cache: pip
 
       - name: Installer les outils
-        run: pip install ruff
+        # Version figee. Non pinne, une nouvelle version de ruff peut ajouter
+        # des regles et faire rougir la CI sans qu'une seule ligne du projet
+        # ait change. Un echec qui ne designe aucune faute apprend a ignorer
+        # les echecs — et la CI perd alors sa seule utilite.
+        run: pip install ruff==0.16.0
 
       - name: Analyse statique
         run: ruff check . --output-format=github
@@ -297,6 +309,7 @@ jobs:
   migrations:
     name: Migrations SQL
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       base:
         image: pgvector/pgvector:pg16
@@ -312,19 +325,60 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGDATABASE: alternance
+      PGUSER: postgres
+      PGPASSWORD: alternance
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Appliquer, puis rejouer
-        env:
-          PGPASSWORD: alternance
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer le pilote
+        run: pip install -r requirements.txt
+
+      - name: Appliquer, puis rejouer les deux variantes
+        # Applique par psycopg et non par psql. Le job supposait jusqu'ici que
+        # `psql` etait present sur le runner sans jamais l'installer : une
+        # hypothese sur l'image, pas une garantie, et le genre de dependance
+        # implicite qui casse le jour ou l'image change. psycopg est deja une
+        # dependance declaree du projet.
+        #
+        # Les deux variantes 003 sont couvertes. La precedente version ne
+        # rejouait que 003a : une erreur de syntaxe dans le repli n'aurait
+        # ete vue qu'ailleurs, et son idempotence pas du tout.
         run: |
-          set -e
-          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003a_*.sql; do
-            echo "→ $f"
-            psql -h localhost -U postgres -d alternance -v ON_ERROR_STOP=1 -f "$f"
-          done
-          echo "→ second passage (idempotence)"
-          for f in db/migrations/001_*.sql db/migrations/002_*.sql db/migrations/003a_*.sql; do
-            psql -h localhost -U postgres -d alternance -v ON_ERROR_STOP=1 -f "$f"
-          done
+          python - <<'PY'
+          import pathlib, sys, psycopg
+
+          COMMUNES = ["001_schema_initial.sql", "002_recherche_plein_texte.sql"]
+          VARIANTES = ["003a_vecteurs_pgvector.sql", "003b_vecteurs_tableau.sql"]
+          dossier = pathlib.Path("db/migrations")
+
+          def appliquer(connexion, noms):
+              for nom in noms:
+                  connexion.execute((dossier / nom).read_text(encoding="utf-8"))
+
+          for variante in VARIANTES:
+              with psycopg.connect(autocommit=True) as connexion:
+                  # Repartir de zero : les deux variantes definissent la meme
+                  # colonne avec des types differents et ne peuvent coexister.
+                  connexion.execute(
+                      "DROP TABLE IF EXISTS qualification, annotation, "
+                      "essai_collecte, offre CASCADE"
+                  )
+                  try:
+                      appliquer(connexion, COMMUNES + [variante])
+                      print(f"::notice::{variante} appliquee")
+                      appliquer(connexion, COMMUNES + [variante])
+                      print(f"::notice::{variante} rejouee sans erreur")
+                  except Exception as erreur:
+                      print(f"::error::{variante} : {type(erreur).__name__} {erreur}")
+                      sys.exit(1)
+          PY
