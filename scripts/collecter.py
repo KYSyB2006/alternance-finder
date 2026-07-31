@@ -26,25 +26,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from collecte.client import CacheReponses, ClientFranceTravail, Requete  # noqa: E402
 from collecte.depot import DepotOffres  # noqa: E402
 from collecte.normalisation import dedupliquer, depuis_reponse_api  # noqa: E402
-
-
-def charger_env(chemin: Path) -> None:
-    """Lecture minimale du .env, pour éviter une dépendance au démarrage."""
-    if not chemin.exists():
-        return
-    for ligne in chemin.read_text(encoding="utf-8").splitlines():
-        ligne = ligne.strip()
-        if not ligne or ligne.startswith("#") or "=" not in ligne:
-            continue
-        cle, _, valeur = ligne.partition("=")
-        os.environ.setdefault(cle.strip(), valeur.strip())
+from config import charger_env, parametres_pg  # noqa: E402
 
 
 def statistiques(offres, doublons: int) -> None:
     total = len(offres) + doublons
     print(f"\n  Offres reçues        : {total}")
-    print(f"  Doublons écartés     : {doublons}"
-          + (f"  ({doublons / total:.1%})" if total else ""))
+    print(f"  Doublons écartés     : {doublons}" + (f"  ({doublons / total:.1%})" if total else ""))
     print(f"  Offres uniques       : {len(offres)}")
 
     if not offres:
@@ -64,24 +52,31 @@ def statistiques(offres, doublons: int) -> None:
     sans_entreprise = sum(1 for o in offres if not o.entreprise)
     sans_geo = sum(1 for o in offres if o.latitude is None)
     print("\n  Complétude")
-    print(f"    sans description       {sans_description:>5}  ({sans_description / len(offres):.1%})")
+    print(
+        f"    sans description       {sans_description:>5}  ({sans_description / len(offres):.1%})"
+    )
     print(f"    sans entreprise        {sans_entreprise:>5}  ({sans_entreprise / len(offres):.1%})")
     print(f"    sans coordonnées GPS   {sans_geo:>5}  ({sans_geo / len(offres):.1%})")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--mots-cles")
     parser.add_argument("--code-rome")
     parser.add_argument("--departement")
     parser.add_argument("--type-contrat")
     parser.add_argument("--publiee-depuis", type=int)
     parser.add_argument("--max", type=int, default=150)
-    parser.add_argument("--rejouer", action="store_true",
-                        help="relit le cache au lieu d'appeler l'API")
-    parser.add_argument("--enregistrer", action="store_true",
-                        help="persiste en base et journalise l'essai de collecte")
+    parser.add_argument(
+        "--rejouer", action="store_true", help="relit le cache au lieu d'appeler l'API"
+    )
+    parser.add_argument(
+        "--enregistrer",
+        action="store_true",
+        help="persiste en base et journalise l'essai de collecte",
+    )
     parser.add_argument("--verbeux", action="store_true")
     args = parser.parse_args()
 
@@ -103,13 +98,16 @@ def main() -> int:
         identifiant = os.environ.get("FT_CLIENT_ID")
         secret = os.environ.get("FT_CLIENT_SECRET")
         if not identifiant or not secret:
-            print("FT_CLIENT_ID et FT_CLIENT_SECRET absents. "
-                  "Renseigner .env (voir .env.example), ou utiliser --rejouer.",
-                  file=sys.stderr)
+            print(
+                "FT_CLIENT_ID et FT_CLIENT_SECRET absents. "
+                "Renseigner .env (voir .env.example), ou utiliser --rejouer.",
+                file=sys.stderr,
+            )
             return 1
 
         client = ClientFranceTravail(
-            identifiant, secret,
+            identifiant,
+            secret,
             scope=os.environ.get("FT_SCOPE", "api_offresdemploiv2 o2dsoffre"),
             cache=cache,
         )
@@ -133,8 +131,10 @@ def main() -> int:
         if code:
             return code
 
-    print("\n  Le corpus brut est dans data/cache/. "
-          "Relancer avec --rejouer pour retravailler sans quota.")
+    print(
+        "\n  Le corpus brut est dans data/cache/. "
+        "Relancer avec --rejouer pour retravailler sans quota."
+    )
     return 0
 
 
@@ -152,11 +152,14 @@ def enregistrer_en_base(offres, requete_journalisee, cout_appels) -> int:
         return 1
 
     try:
-        connexion = psycopg.connect(autocommit=True)
+        connexion = psycopg.connect(**parametres_pg(), autocommit=True)
     except Exception as erreur:
-        print(f"\n  Base injoignable : {erreur}\n"
-              "  Vérifier les variables PG* dans .env, et que la migration "
-              "db/migrations/001_schema_initial.sql a été appliquée.", file=sys.stderr)
+        print(
+            f"\n  Base injoignable : {erreur}\n"
+            "  Vérifier les variables PG* dans .env, et que la migration "
+            "db/migrations/001_schema_initial.sql a été appliquée.",
+            file=sys.stderr,
+        )
         return 1
 
     with connexion:
@@ -172,8 +175,10 @@ def enregistrer_en_base(offres, requete_journalisee, cout_appels) -> int:
 
     print("\n  Enregistrement en base")
     print(f"    nouvelles offres       {resultat.inserees:>5}")
-    print(f"    deja connues           {resultat.ignorees:>5}"
-          + (f"  ({resultat.taux_doublons:.1%})" if resultat.recues else ""))
+    print(
+        f"    deja connues           {resultat.ignorees:>5}"
+        + (f"  ({resultat.taux_doublons:.1%})" if resultat.recues else "")
+    )
     print(f"    corpus total           {total:>5}")
     return 0
 
