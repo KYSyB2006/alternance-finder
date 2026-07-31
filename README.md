@@ -7,8 +7,8 @@ chiffrée face à une référence par mots-clés.
 
 [![Tests](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml/badge.svg)](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml)
 
-> **État : chaîne complète opérationnelle, agent de collecte compris.**
-> Reste l'agent de qualification.
+> **État : v1 fonctionnellement complète.** Collecte, indexation, recherche, annotation,
+> évaluation chiffrée et les deux agents. Reste la validation sur données réelles.
 > Voir [`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md) et
 > [`docs/PLANNING.md`](docs/PLANNING.md).
 
@@ -218,7 +218,7 @@ src/indexation/   encodage vectoriel, gestion de l'index
 src/recherche/    recherche sémantique, filtres, classement
 src/evaluation/   métriques de classement (precision@k, NDCG, MRR)
 src/api/          service HTTP et page de recherche
-src/agents/       agent de veille (collecte adaptative) ; qualification à venir
+src/agents/       agent de veille (collecte) et agent de qualification
 db/migrations/    schéma versionné
 data/cache/       réponses API brutes — permet de rejouer sans consommer de quota
 data/annotations/ jeu annoté, versionné avec le code
@@ -233,7 +233,7 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 472 tests, sans base ni modèle — quelques secondes
+pytest -m "not integration"      # 502 tests, sans base ni modèle — quelques secondes
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe
@@ -349,6 +349,42 @@ de ne pas dépendre du hasard qui a fixé la liste.
 Ce que la simulation ne prouve pas : que l'agent fera mieux sur les vraies données. Le monde
 simulé est plus régulier que le vrai. Elle vérifie que la politique fait ce qu'elle annonce — pas
 qu'elle est bonne.
+
+## Agent de qualification
+
+Juge l'adéquation d'une offre au profil, avec **trois issues** — `retenue`, `ecartee`,
+`a_revoir`.
+
+```bash
+python scripts/qualifier.py --departements 90,25 --niveau 3
+python scripts/qualifier.py --mesurer          # accord et abstention
+python scripts/qualifier.py --comparer         # effet de la tolérance
+```
+
+`a_revoir` n'est pas un échec. Un agent contraint de trancher sur une offre dont la description
+ne dit rien du niveau requis produit une réponse — mais cette réponse n'a aucune valeur, et rien
+ne la distingue des autres au moment de lire les résultats. L'abstention est ce qui rend les deux
+autres verdicts exploitables.
+
+La mesure rapporte **deux chiffres, jamais fusionnés** : l'accord sur les seuls cas tranchés, et
+le taux d'abstention. Une exactitude unique effacerait l'arbitrage — 95 % d'accord avec 30 %
+d'abstention vaut mieux que 78 % sans abstention, et une moyenne pondérée les rendrait
+indiscernables.
+
+Le piège symétrique est signalé : un agent qui s'abstient partout affiche 100 % d'accord sur zéro
+décision. Le chiffre est exact et l'agent inutile.
+
+Les deux erreurs sont comptées séparément, parce qu'elles ne coûtent pas la même chose : écarter
+à tort supprime une candidature possible, retenir à tort fait perdre du temps.
+
+**Le juge est remplaçable.** L'architecture prévoit un modèle de langage ; aucun n'est configuré,
+et attendre pour construire le reste aurait empêché toute mesure. `JugeRegles` fonctionne hors
+ligne et sert de référence à battre — sans elle, un accord de 85 % ne dirait rien, puisqu'un
+simple test sur le niveau en obtient peut-être autant.
+
+**La recherche n'en dépend pas.** La qualification enrichit les résultats, elle ne conditionne pas
+leur affichage : c'est un critère d'acceptation de la v1, et la raison pour laquelle ce module
+n'apparaît nulle part dans le chemin de recherche.
 
 ## Périmètre exclu, et pourquoi
 
