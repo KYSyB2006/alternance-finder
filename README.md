@@ -94,6 +94,25 @@ cp .env.example .env      # vérifier PGPORT=5433 et PGPASSWORD=alternance
 python scripts/initialiser.py --creer
 ```
 
+## Essayer en une commande
+
+```bash
+python scripts/demo.py
+```
+
+Enchaîne migrations, corpus de démonstration, indexation et service HTTP, puis ouvre la
+recherche sur `http://127.0.0.1:8000` et l'annotation sur `/annotation`.
+
+Sans Docker ni PostgreSQL installé, la même chose sur une base jetable :
+
+```bash
+pip install pgserver
+python scripts/base_ephemere.py -- python scripts/demo.py
+```
+
+La base est créée dans un dossier temporaire et disparaît à l'arrêt. C'est le moyen le plus
+court d'essayer l'outil, pas celui pour travailler : rien n'est conservé.
+
 ## Premier essai, sans identifiants d'API
 
 Un corpus de démonstration permet d'éprouver la chaîne complète avant d'avoir accès à
