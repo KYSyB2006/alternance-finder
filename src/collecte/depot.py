@@ -238,13 +238,19 @@ class DepotOffres:
                 "       SUM(cout_appels)            AS cout_total, "
                 "       SUM(nb_offres_neuves)       AS neuves_total, "
                 "       SUM(COALESCE(nb_pertinentes, 0)) AS pertinentes_total, "
+                # COUNT ignore les NULL : distingue « jamais qualifie » de
+                # « qualifie, rien de pertinent ». Le SUM ci-dessus confond les
+                # deux, et l'agent de veille ne saurait alors pas s'il doit
+                # recompenser sur la pertinence ou se rabattre sur les offres
+                # neuves — il choisirait le repli sans que rien ne le signale.
+                "       COUNT(nb_pertinentes)       AS essais_qualifies, "
                 "       MAX(horodatage)             AS dernier_essai "
                 "FROM essai_collecte GROUP BY requete"
             )
             lignes = curseur.fetchall()
 
         stats = []
-        for requete, nb_essais, cout, neuves, pertinentes, dernier in lignes:
+        for requete, nb_essais, cout, neuves, pertinentes, qualifies, dernier in lignes:
             cout = int(cout or 0)
             stats.append(
                 {
@@ -253,6 +259,7 @@ class DepotOffres:
                     "cout_total": cout,
                     "neuves_total": int(neuves or 0),
                     "pertinentes_total": int(pertinentes or 0),
+                    "essais_qualifies": int(qualifies or 0),
                     "rendement": (int(neuves or 0) / cout) if cout else 0.0,
                     "dernier_essai": dernier,
                 }

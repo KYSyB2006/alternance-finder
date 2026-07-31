@@ -216,8 +216,8 @@ def test_rendement_calcule_par_appel():
     connexion = FausseConnexion(
         resultats=[
             [
-                ({"mots_cles": "data"}, 4, 8, 120, 30, "2026-07-20"),
-                ({"mots_cles": "ia"}, 2, 4, 4, 0, "2026-07-21"),
+                ({"mots_cles": "data"}, 4, 8, 120, 30, 4, "2026-07-20"),
+                ({"mots_cles": "ia"}, 2, 4, 4, 0, 0, "2026-07-21"),
             ]
         ]
     )
@@ -227,17 +227,20 @@ def test_rendement_calcule_par_appel():
     assert stats[0]["rendement"] == pytest.approx(15.0)  # 120 neuves / 8 appels
     assert stats[1]["rendement"] == pytest.approx(1.0)
     assert stats[0]["pertinentes_total"] == 30
+    # COUNT distinct du SUM : « 4 essais qualifies » n'est pas « 30 pertinentes ».
+    assert stats[0]["essais_qualifies"] == 4
+    assert stats[1]["essais_qualifies"] == 0
 
 
 def test_rendement_tolere_requete_serialisee_en_texte():
     """Selon le pilote, JSONB revient en dict ou en chaîne."""
-    connexion = FausseConnexion(resultats=[[('{"mots_cles": "data"}', 1, 1, 5, 0, None)]])
+    connexion = FausseConnexion(resultats=[[('{"mots_cles": "data"}', 1, 1, 5, 0, 0, None)]])
     stats = DepotOffres(connexion).rendement_par_requete()
     assert stats[0]["requete"] == {"mots_cles": "data"}
 
 
 def test_rendement_cout_nul_ne_divise_pas_par_zero():
-    connexion = FausseConnexion(resultats=[[({"mots_cles": "x"}, 0, 0, 0, 0, None)]])
+    connexion = FausseConnexion(resultats=[[({"mots_cles": "x"}, 0, 0, 0, 0, 0, None)]])
     assert DepotOffres(connexion).rendement_par_requete()[0]["rendement"] == 0.0
 
 
@@ -269,3 +272,34 @@ def test_compter_sans_vecteur():
 def test_compter_sans_vecteur_tout_indexe():
     connexion = FausseConnexion(resultats=[[]])
     assert DepotOffres(connexion).compter_sans_vecteur() == 0
+
+
+def test_essais_qualifies_distingue_jamais_qualifie_de_zero_pertinent():
+    """La colonne nb_pertinentes est nullable, et cette nuance porte une decision.
+
+    NULL signifie « pas encore qualifie », 0 signifie « qualifie, rien de
+    pertinent ». Le SUM(COALESCE(...)) les confondait : l'agent de veille ne
+    pouvait alors pas savoir s'il devait recompenser sur la pertinence ou se
+    rabattre sur les offres neuves, et choisissait le repli en silence.
+    """
+    connexion = FausseConnexion(
+        resultats=[
+            [
+                ({"mots_cles": "jamais"}, 3, 3, 30, 0, 0, None),  # jamais qualifiee
+                ({"mots_cles": "sterile"}, 3, 3, 30, 0, 3, None),  # qualifiee, rien trouve
+            ]
+        ]
+    )
+
+    stats = DepotOffres(connexion).rendement_par_requete()
+
+    assert stats[0]["pertinentes_total"] == stats[1]["pertinentes_total"] == 0
+    assert stats[0]["essais_qualifies"] == 0
+    assert stats[1]["essais_qualifies"] == 3
+
+
+def test_le_sql_compte_les_qualifications_sans_les_sommer():
+    connexion = FausseConnexion(resultats=[[]])
+    DepotOffres(connexion).rendement_par_requete()
+    sql, _ = connexion.journal[0]
+    assert "COUNT(nb_pertinentes)" in sql

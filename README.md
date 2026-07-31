@@ -7,8 +7,8 @@ chiffrée face à une référence par mots-clés.
 
 [![Tests](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml/badge.svg)](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml)
 
-> **État : chaîne complète opérationnelle, de la collecte à l'évaluation chiffrée.**
-> Restent les deux agents — collecte adaptative et qualification.
+> **État : chaîne complète opérationnelle, agent de collecte compris.**
+> Reste l'agent de qualification.
 > Voir [`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md) et
 > [`docs/PLANNING.md`](docs/PLANNING.md).
 
@@ -180,7 +180,7 @@ src/indexation/   encodage vectoriel, gestion de l'index
 src/recherche/    recherche sémantique, filtres, classement
 src/evaluation/   métriques de classement (precision@k, NDCG, MRR)
 src/api/          service HTTP et page de recherche
-src/agents/       (vide) agent de veille et agent de qualification — jalons J14 et J15
+src/agents/       agent de veille (collecte adaptative) ; qualification à venir
 db/migrations/    schéma versionné
 data/cache/       réponses API brutes — permet de rejouer sans consommer de quota
 data/annotations/ jeu annoté, versionné avec le code
@@ -195,7 +195,7 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 427 tests, sans base ni modèle — quelques secondes
+pytest -m "not integration"      # 465 tests, sans base ni modèle — quelques secondes
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe
@@ -267,6 +267,50 @@ qu'un mauvais score.
 
 Le rapport est produit **y compris si les résultats sont défavorables** à l'approche sémantique.
 Une comparaison dont on ne publierait que les issues favorables ne mesure rien.
+
+## Agent de veille
+
+L'API impose un quota : on ne peut pas tout explorer. L'agent choisit, à chaque cycle, quelles
+requêtes lancer.
+
+```bash
+python scripts/veiller.py --budget 5             # affiche le plan, ne consomme rien
+python scripts/veiller.py --budget 5 --lancer    # collecte réellement
+python scripts/veiller.py --historique           # ce qu'il a appris
+```
+
+Sans `--lancer`, rien n'est appelé : un quota dépensé ne se récupère pas, mieux vaut voir ce que
+l'agent compte faire avant qu'il ne le fasse.
+
+Trois règles, et la raison de chacune :
+
+| Règle | Pourquoi |
+|---|---|
+| Ordonner par rendement | Le quota est la ressource rare, pas le nombre d'offres |
+| Réserver 30 % aux requêtes jamais lancées | Sans quoi l'agent reste prisonnier de ses premiers tirages |
+| Pénaliser la récence | Ré-interroger un segment inchangé ne rapporte que des doublons |
+
+La récompense est `pertinentes / appels` dès qu'une qualification existe, sinon
+`offres neuves / appels`. Le choix est global et affiché : deux récompenses de natures
+différentes ne se comparent pas.
+
+### Ce que vaut réellement l'agent
+
+Le cahier des charges fixe un critère : à budget égal, découvrir plus qu'une liste fixe. Mesuré
+par simulation (`tests/test_veille_simulation.py`), budget de 5 requêtes par cycle :
+
+| | 3 cycles | 6 | 12 | 20 |
+|---|---|---|---|---|
+| Requêtes productives dispersées | +42 | +102 | +242 | +402 |
+| Liste fixe optimale par chance | ×0,12 | ×0,22 | ×0,57 | ×0,74 |
+
+La seconde ligne est celle qui donne sa valeur à la première. Quand la liste fixe tombe juste,
+l'agent **perd** — lourdement au début, puis rattrape jusqu'à ×0,87 sur 40 cycles. C'est le prix
+de ne pas dépendre du hasard qui a fixé la liste.
+
+Ce que la simulation ne prouve pas : que l'agent fera mieux sur les vraies données. Le monde
+simulé est plus régulier que le vrai. Elle vérifie que la politique fait ce qu'elle annonce — pas
+qu'elle est bonne.
 
 ## Périmètre exclu, et pourquoi
 

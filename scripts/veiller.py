@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Lance un cycle de collecte piloté par l'agent de veille.
+
+L'API impose un quota : on ne peut pas tout explorer. Ce script demande à
+l'agent quelles requêtes lancer, les exécute, et journalise le résultat — c'est
+ce journal qui alimentera la décision du cycle suivant.
+
+    python scripts/veiller.py --budget 5            # simulation, rien n'est lance
+    python scripts/veiller.py --budget 5 --lancer   # collecte reellement
+    python scripts/veiller.py --historique          # ce que l'agent a appris
+
+Sans `--lancer`, le script affiche le plan sans consommer de quota. C'est le
+mode par défaut, parce qu'un quota dépensé ne se récupère pas et qu'il vaut
+mieux voir ce que l'agent compte faire avant qu'il ne le fasse.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RACINE / "src"))
+
+from agents.veille import grille_candidates, planifier  # noqa: E402
+from collecte.depot import DepotOffres  # noqa: E402
+from collecte.normalisation import dedupliquer, depuis_reponse_api  # noqa: E402
+from config import charger_env, parametres_pg  # noqa: E402
+
+GRAS, ATTENUE, JAUNE, VERT, FIN = "\033[1m", "\033[2m", "\033[93m", "\033[92m", "\033[0m"
+
+# Espace de requêtes, volontairement restreint. Ces codes ROME couvrent les
+# métiers data et informatique visés ; les élargir sans mesure diluerait le
+# budget sur des segments dont on ne sait rien.
+CODES_ROME = ["M1403", "M1805", "M1806", "M1802", "H1206"]
+MOTS_CLES = [
+    "alternance data",
+    "apprentissage donnees",
+    "alternance developpeur",
+    "alternance statistiques",
+    "alternance intelligence artificielle",
+]
+DEPARTEMENTS = [None, "90", "25", "21"]
+
+
+def _decrire(requete: dict) -> str:
+    morceaux = [str(requete.get("mots_cles") or "")]
+    if requete.get("code_rome"):
+        morceaux.append(requete["code_rome"])
+    if requete.get("departement"):
+        morceaux.append(f"dep. {requete['departement']}")
+    return " · ".join(m for m in morceaux if m)
+
+
+def _afficher_historique(stats: list[dict]) -> None:
+    if not stats:
+        print("\nAucun essai enregistre : l'agent n'a encore rien appris.\n")
+        print("Lancer un premier cycle :  python scripts/veiller.py --budget 5 --lancer\n")
+        return
+
+    stats.sort(key=lambda s: s["rendement"], reverse=True)
+    qualifies = sum(s.get("essais_qualifies", 0) for s in stats)
+
+    print(f"\n{GRAS}Ce que l'agent a appris{FIN}  ·  {len(stats)} requete(s) essayee(s)\n")
+    print(f"  {'requete':<44} {'essais':>6} {'appels':>7} {'neuves':>7} {'rendement':>10}")
+    for s in stats[:20]:
+        print(
+            f"  {_decrire(s['requete'])[:42]:<44} {s['nb_essais']:>6} "
+            f"{s['cout_total']:>7} {s['neuves_total']:>7} {s['rendement']:>10.2f}"
+        )
+
+    print()
+    if qualifies:
+        print(f"{ATTENUE}  recompense : pertinence ({qualifies} essai(s) qualifie(s)){FIN}")
+    else:
+        print(
+            f"{ATTENUE}  recompense : offres neuves — aucune qualification enregistree.{FIN}\n"
+            f"{ATTENUE}  Le rendement mesure donc le volume decouvert, pas sa pertinence.{FIN}"
+        )
+
+
+def principal() -> int:
+    analyseur = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    analyseur.add_argument("--budget", type=int, default=5, help="requetes a lancer ce cycle")
+    analyseur.add_argument(
+        "--lancer",
+        action="store_true",
+        help="execute reellement la collecte (consomme du quota)",
+    )
+    analyseur.add_argument("--historique", action="store_true", help="affiche ce qui a ete appris")
+    analyseur.add_argument("--max", type=int, default=150, help="offres maximum par requete")
+    arguments = analyseur.parse_args()
+
+    charger_env(RACINE / ".env")
+
+    try:
+        import psycopg
+    except ImportError:
+        print("psycopg absent : pip install -r requirements.txt", file=sys.stderr)
+        return 2
+
+    try:
+        connexion = psycopg.connect(**parametres_pg(), autocommit=True, connect_timeout=5)
+    except Exception as erreur:
+        print(f"\nBase injoignable : {str(erreur).splitlines()[0]}", file=sys.stderr)
+        print("\nDiagnostic :  python scripts/initialiser.py --creer\n", file=sys.stderr)
+        return 1
+
+    with connexion:
+        depot = DepotOffres(connexion)
+        historique = depot.rendement_par_requete()
+
+        if arguments.historique:
+            _afficher_historique(historique)
+            return 0
+
+        candidates = grille_candidates(CODES_ROME, MOTS_CLES, DEPARTEMENTS)
+        try:
+            plan = planifier(candidates, historique, budget=arguments.budget)
+        except ValueError as erreur:
+            print(f"\n{erreur}\n", file=sys.stderr)
+            return 2
+
+        print(f"\n{GRAS}Plan de collecte{FIN}  ·  {plan}")
+        print(
+            f"{ATTENUE}  {len(candidates)} requetes candidates, "
+            f"{len(historique)} deja essayee(s){FIN}\n"
+        )
+
+        if plan.exploitation:
+            print(f"  {GRAS}Exploitation{FIN}  — meilleurs rendements observes")
+            for etat in plan.exploitation:
+                print(
+                    f"    {_decrire(etat.requete)[:52]:<54} "
+                    f"{ATTENUE}rendement {etat.rendement(plan.mode):.2f}{FIN}"
+                )
+        if plan.exploration:
+            print(f"\n  {GRAS}Exploration{FIN}  — jamais lancees")
+            for etat in plan.exploration:
+                print(f"    {_decrire(etat.requete)[:52]}")
+
+        if not arguments.lancer:
+            print(f"\n{JAUNE}Simulation : aucun appel effectue.{FIN}")
+            print(
+                f"Pour collecter reellement :  python scripts/veiller.py "
+                f"--budget {arguments.budget} --lancer\n"
+            )
+            return 0
+
+        # ── Exécution ────────────────────────────────────────────────────────
+        try:
+            from collecte.client import ClientFranceTravail, Requete
+        except ImportError as erreur:
+            print(f"\nClient indisponible : {erreur}\n", file=sys.stderr)
+            return 2
+
+        try:
+            client = ClientFranceTravail()
+        except Exception as erreur:
+            print(f"\nIdentifiants API manquants : {str(erreur).splitlines()[0]}", file=sys.stderr)
+            print("Renseigner FT_CLIENT_ID et FT_CLIENT_SECRET dans .env\n", file=sys.stderr)
+            return 1
+
+        print(f"\n{GRAS}Collecte{FIN}\n")
+        total_neuves = 0
+        for etat in plan.exploitation + plan.exploration:
+            requete = Requete(
+                mots_cles=etat.requete.get("mots_cles"),
+                code_rome=etat.requete.get("code_rome"),
+                departement=etat.requete.get("departement"),
+                publiee_depuis=etat.requete.get("publiee_depuis"),
+            )
+            # `appels_consommes` est cumulatif sur la duree de vie du client :
+            # on releve avant et apres pour obtenir le cout de cette requete
+            # seule. Journaliser le cumul fausserait tous les rendements, en
+            # attribuant a chaque requete le cout de toutes les precedentes.
+            avant = client.appels_consommes
+            try:
+                brutes = client.collecter(requete, maximum=arguments.max)
+                cout = client.appels_consommes - avant
+            except Exception as erreur:
+                # Un echec sur une requete ne doit pas perdre le travail des
+                # autres : on journalise et on poursuit.
+                print(
+                    f"  {JAUNE}echec{FIN} {_decrire(etat.requete)[:44]} — "
+                    f"{str(erreur).splitlines()[0][:50]}"
+                )
+                continue
+
+            offres, _ = dedupliquer([depuis_reponse_api(b) for b in brutes])
+            resultat = depot.enregistrer(offres)
+            depot.journaliser_essai(
+                etat.requete,
+                nb_offres_recues=len(offres),
+                nb_offres_neuves=resultat.inserees,
+                cout_appels=cout,
+            )
+            total_neuves += resultat.inserees
+            print(
+                f"  {VERT}ok{FIN}    {_decrire(etat.requete)[:44]:<46} "
+                f"{len(offres):>4} recues, {resultat.inserees:>4} neuves, {cout} appel(s)"
+            )
+
+        print(f"\n{VERT}{total_neuves} offre(s) neuve(s) ajoutee(s).{FIN}")
+        print(f"{ATTENUE}Indexer ensuite :  python scripts/indexer.py{FIN}\n")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(principal())
