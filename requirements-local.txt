@@ -1,0 +1,12 @@
+# Outillage de developpement local, deliberement separe de requirements-dev.
+#
+# pgserver embarque les binaires PostgreSQL et pgvector : une centaine de
+# megaoctets, telecharges a l'installation. C'est un excellent compromis sur
+# un poste — il rend `scripts/base_ephemere.py` utilisable sans Docker ni
+# droits administrateur — et un poids mort en integration continue, qui
+# dispose deja de vrais serveurs PostgreSQL en conteneurs de service.
+#
+# Le laisser dans requirements-dev faisait payer ce telechargement a chaque
+# execution de la CI, pour une dependance qu'elle n'utilise jamais, et
+# ajoutait un point de defaillance sans contrepartie.
+pgserver>=0.1.4

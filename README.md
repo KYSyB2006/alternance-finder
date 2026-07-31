@@ -63,6 +63,7 @@ source .venv/bin/activate          # Windows : .venv\Scripts\activate
 
 pip install -r requirements.txt        # noyau : collecte, base, recherche
 pip install -r requirements-dev.txt    # tests
+pip install -r requirements-local.txt  # base jetable, sans Docker (facultatif)
 pip install -r requirements-ml.txt     # encodage vectoriel
 pip install -r requirements-api.txt    # service HTTP et interface (facultatif)
 ```
@@ -277,6 +278,16 @@ invisible. Les deux modes doivent produire des scores identiques.
 | `integration` | le parcours complet sur `pgvector/pgvector:pg16` **et** `postgres:16` |
 | `qualite` | `ruff check` et `ruff format --check` |
 | `migrations` | les migrations s'appliquent **et** se rejouent sans erreur |
+
+Le travail `integration` ne se contente pas de lancer des tests : il rejoue le produit. Les onze
+points d'entrée sont importés, la chaîne complète est exécutée — préparation, recherche, plan de
+veille, qualification — puis le service HTTP est démarré, six requêtes sont annotées par l'API et
+l'évaluation est produite. Une erreur d'argument ou un enchaînement impossible n'apparaît que là.
+
+L'aveugle de l'annotation y est vérifié sur la charge utile réellement envoyée, en contrôlant les
+**clés** de la réponse. Une recherche de sous-chaîne échouait sur une entreprise nommée « Lambda
+Systemes » : le mot « système » y figurait comme donnée légitime. Un garde-fou qui crie au loup
+finit par être désactivé, ce qui coûte plus cher que son absence.
 
 Le travail `integration` est celui qui compte : sa matrice exerce les deux dialectes vectoriels à
 chaque commit, et une étape **échoue** si la base ne correspond pas au dialecte annoncé. Sans ce

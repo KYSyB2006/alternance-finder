@@ -102,7 +102,12 @@ jobs:
       - name: Installer les dependances
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt -r requirements-ml.txt
+          # requirements-api.txt est necessaire : le parcours de bout en bout
+          # demarre le service HTTP. requirements-local.txt ne l'est pas — il
+          # ne contient que pgserver, inutile ici puisque la base vient d'un
+          # conteneur de service.
+          pip install -r requirements.txt -r requirements-dev.txt \
+                      -r requirements-ml.txt -r requirements-api.txt
 
       - name: Verifier que la base correspond bien au job
         # Cette etape ECHOUE si le mode ne correspond pas au nom du job.
@@ -161,15 +166,105 @@ jobs:
           print(f"::notice::colonne vecteur en mode {obtenu}")
           PY
 
-      - name: Verifier le parcours complet en ligne de commande
-        # Les scripts sont des points d'entree que les tests n'exercent pas :
-        # une erreur d'import ou d'argument n'y serait vue qu'a l'usage.
+      - name: Verifier que chaque point d'entree s'importe
+        # Une erreur d'import dans un script ne se voit qu'a son lancement.
+        # Onze scripts, trois seulement etaient exerces plus bas : les huit
+        # autres pouvaient etre casses sans que rien ne rougisse.
         run: |
-          python scripts/initialiser.py --creer
-          python scripts/corpus_demo.py --vider
+          python - <<'PY'
+          import importlib.util, pathlib, sys
+          sys.path[:0] = ["src", "scripts"]
+          echecs = []
+          for chemin in sorted(pathlib.Path("scripts").glob("*.py")):
+              spec = importlib.util.spec_from_file_location(chemin.stem, chemin)
+              module = importlib.util.module_from_spec(spec)
+              try:
+                  spec.loader.exec_module(module)
+              except SystemExit:
+                  pass
+              except Exception as erreur:
+                  echecs.append(f"{chemin.name} : {type(erreur).__name__} {erreur}")
+          if echecs:
+              for e in echecs:
+                  print(f"::error::{e}")
+              sys.exit(1)
+          print(f"::notice::{len(list(pathlib.Path('scripts').glob('*.py')))} points d'entree importes")
+          PY
+
+      - name: Verifier le parcours complet en ligne de commande
+        # Ce que les tests unitaires ne peuvent pas voir : l'enchainement reel
+        # des scripts, avec leurs arguments, sur une vraie base. Une erreur
+        # d'argument ou un ordre impossible n'apparait qu'ici.
+        run: |
+          set -e
+          python scripts/demo.py --sans-service --volume 120
           python scripts/rechercher.py -q "analyse de donnees" -k 5
           python scripts/rechercher.py -q "analyse de donnees" --comparer \
                  --alternance --niveau-max 3
+          python scripts/veiller.py --budget 3
+          python scripts/veiller.py --historique
+          python scripts/qualifier.py --departements 90,25 --niveau 3
+
+      - name: Verifier le service HTTP et la boucle d'annotation
+        # La chaine annotation -> evaluation est le coeur du projet : elle ne
+        # peut etre verifiee qu'en bout a bout, service demarre.
+        run: |
+          set -e
+          python scripts/servir.py --port 8123 &
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8123/sante > /dev/null && break
+            sleep 1
+          done
+
+          for route in "/" "/annotation" "/sante"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8123$route")
+            echo "  $route -> $code"
+            [ "$code" = "200" ] || { echo "::error::$route repond $code"; exit 1; }
+          done
+
+          python - <<'PY'
+          import json, sys, urllib.parse, urllib.request
+
+          BASE = "http://127.0.0.1:8123"
+          requetes = ["analyse de donnees", "developpement web", "controle de gestion",
+                      "intelligence artificielle", "chargee d'etudes", "qualite des donnees"]
+
+          for requete in requetes:
+              url = f"{BASE}/annotation/lot?q={urllib.parse.quote(requete)}"
+              lot = json.load(urllib.request.urlopen(url))
+
+              # L'aveugle est la propriete centrale : le verifier sur la charge
+              # utile reellement envoyee, pas sur ce que le code pretend faire.
+              #
+              # Le controle porte sur les CLES, pas sur le texte brut. Une
+              # recherche de sous-chaine echouait sur une entreprise nommee
+              # « Lambda Systemes » : le mot « systeme » y apparaissait comme
+              # donnee legitime, sans rien divulguer. Un garde-fou qui crie au
+              # loup finit par etre desactive, ce qui coute plus cher que son
+              # absence.
+              attendues = {"offre_id", "intitule", "entreprise", "commune", "deja_juge"}
+              if set(lot) != {"requete", "total", "jugees", "offres"}:
+                  print(f"::error::structure inattendue : {sorted(lot)}")
+                  sys.exit(1)
+              for offre in lot["offres"]:
+                  if set(offre) != attendues:
+                      print(f"::error::champ divulgue dans /annotation/lot : "
+                            f"{sorted(set(offre) - attendues)}")
+                      sys.exit(1)
+
+              for i, offre in enumerate(lot["offres"][:8]):
+                  corps = json.dumps({"requete": requete, "offre_id": offre["offre_id"],
+                                      "pertinent": i < 4}).encode()
+                  urllib.request.urlopen(urllib.request.Request(
+                      f"{BASE}/annotation", data=corps,
+                      headers={"Content-Type": "application/json"}))
+
+          print(f"::notice::{len(requetes)} requetes annotees, aveugle verifie")
+          PY
+
+          python scripts/evaluer.py -k 8 --alternance --niveau-max 5 --rapport
+          python scripts/qualifier.py --comparer --departements 90,25
+          test -f docs/EVALUATION.md || { echo "::error::rapport non ecrit"; exit 1; }
 
   # ───────────────────────────────────────────────────────────────────────────
   # Qualite du code. Separe des tests : un defaut de style ne doit pas masquer
