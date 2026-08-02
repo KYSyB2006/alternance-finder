@@ -99,7 +99,7 @@ Puis appliquer les migrations — le script diagnostique chaque étape et s'arr�
 problème en indiquant quoi faire :
 
 ```bash
-cp .env.example .env      # vérifier PGPORT=5433 et PGPASSWORD=alternance
+cp .env.example .env      # renseigner PGPASSWORD=alternance
 python scripts/initialiser.py --creer
 ```
 
