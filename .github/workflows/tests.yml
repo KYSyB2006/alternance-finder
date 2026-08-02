@@ -48,7 +48,12 @@ jobs:
       - name: Tests unitaires
         # Les tests d'integration sont exclus ici : ils ont leur propre job,
         # avec une base. Les melanger rendrait l'echec ambigu.
-        run: pytest -m "not integration" --tb=short
+        #
+        # Couverture mesuree a 97 % (voir CLAUDE.md). Seuil fixe a 95 % : une
+        # marge sous le mesure, pas la valeur mesuree elle-meme, pour ne pas
+        # faire echouer la CI sur une variation benigne entre versions de
+        # Python ou plateformes.
+        run: pytest -m "not integration" --tb=short --cov=src --cov-report=term-missing --cov-fail-under=95
 
   # ───────────────────────────────────────────────────────────────────────────
   # Tests d'integration, sur une vraie base. Deux configurations pour exercer

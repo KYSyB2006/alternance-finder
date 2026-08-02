@@ -84,7 +84,9 @@ filtres passés »).
 
 ## État
 
-521 tests, 98 % de couverture. CI verte (`.github/workflows/tests.yml`, quatre
+560 tests, 97 % de couverture (`pytest -m "not integration" --cov=src`, mesure
+verifiee et non plus affirmee — la CI l'echoue desormais sous 95 %). CI verte
+(`.github/workflows/tests.yml`, quatre
 travaux : unitaires sur 3.11/3.12/3.13, intégration sur les deux dialectes, qualité
 ruff, migrations). Audit des critères d'acceptation dans `docs/ACCEPTATION.md` :
 4 sur 8 pleinement atteints.
