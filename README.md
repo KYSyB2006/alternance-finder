@@ -222,14 +222,48 @@ lui évite qu'une annotation devienne fausse le jour où le classement change.
 
 ## Collecte réelle
 
-Les identifiants s'obtiennent gratuitement sur [francetravail.io](https://francetravail.io) :
-créer une application, activer l'API « Offres d'emploi v2 », puis les reporter dans `.env`.
+Trois plateformes sont ouvertes au projet — voir `src/collecte/sources/` et la note en tête de
+`src/collecte/sources/__init__.py` pour ce qui les distingue et pourquoi LinkedIn et Indeed n'en
+font pas partie.
+
+**France Travail.** Les identifiants s'obtiennent gratuitement sur
+[francetravail.io](https://francetravail.io) : créer une application, activer l'API « Offres
+d'emploi v2 », puis les reporter dans `.env` (`FT_CLIENT_ID`, `FT_CLIENT_SECRET`).
 
 ```bash
 python scripts/collecter.py --mots-cles "alternance data" --publiee-depuis 31 \
        --max 300 --enregistrer
 python scripts/collecter.py --rejouer      # retravaille le cache, sans consommer de quota
 ```
+
+**La Bonne Alternance** (`LBA_API_KEY`, réservé à un usage non lucratif) et **Adzuna**
+(`ADZUNA_APP_ID` / `ADZUNA_APP_KEY`, palier gratuit ~1000 appels/mois) s'interrogent via
+`--source` :
+
+```bash
+python scripts/collecter.py --source labonnealternance --code-rome M1806 --enregistrer
+python scripts/collecter.py --source adzuna --mots-cles "alternance data" --enregistrer
+```
+
+Chaque adaptateur garde ses propres paramètres pertinents — `--mots-cles` n'a par exemple aucun
+effet sur La Bonne Alternance, qui ne recherche que par code ROME, département ou géolocalisation.
+`--rejouer` reste réservé à France Travail : le cache disque est écrit dans le format de cette API.
+
+La déduplication par empreinte (intitulé, entreprise, commune) fonctionne entre plateformes sans
+rien y ajouter : une même offre republiée sur plusieurs d'entre elles n'entre qu'une fois dans le
+corpus. La colonne `source` enregistre où elle a été vue en premier, pas toutes ses diffusions.
+
+`scripts/veiller.py`, une fois lancé, interroge automatiquement **toutes** les sources configurées
+pour chaque requête planifiée — le coût réel d'un cycle est donc le budget multiplié par le nombre
+de sources disponibles, pas égal au budget.
+
+### Candidater depuis les résultats
+
+Quand la source en fournit une, chaque offre porte une URL de candidature directe — le bouton
+« Postuler » de l'interface, ou le champ `url` de `/recherche` et `/comparer`. Volontairement
+absente plutôt qu'inventée quand la source n'en donne pas : environ un quart des offres n'a ni
+`urlPostulation` ni `urlOrigine` côté France Travail, et l'interface s'en abstient plutôt que de
+poser un lien qui ne mènerait nulle part.
 
 ## Structure
 
@@ -254,7 +288,7 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 520 tests, sans base ni modèle — quelques secondes
+pytest -m "not integration"      # 560 tests, sans base ni modèle — quelques secondes
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe
@@ -442,5 +476,16 @@ relecture dessert le candidat auprès des recruteurs visés.
 **Assistant conversationnel.** Le sujet est la qualité du classement et sa mesure, pas une couche
 de dialogue. Les projets de ce type sont trop nombreux pour être distinctifs.
 
-**Sources multiples.** Une seule API en v1 : ajouter LinkedIn ou Indeed soulève des questions de
-conditions d'utilisation sans rien apporter à la démonstration.
+**LinkedIn et Indeed**, spécifiquement. L'API Publisher d'Indeed a fermé aux nouveaux comptes en
+2022 et a été retirée en 2024 ; ses conditions d'utilisation interdisent l'accès automatisé et son
+`robots.txt` bloque `/graphql`. LinkedIn réserve son API à ses partenaires. Contourner l'un ou
+l'autre sur un dépôt public montré à des recruteurs serait un passif, pas une démonstration de
+compétence.
+
+Ce périmètre exclu ne s'étend plus aux sources multiples en général : la v1 se limitait à une
+seule API, mais la restriction visait ces deux plateformes précisément — voir la décision révisée
+dans [`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md), section « Hors périmètre
+(assumé) ». Le projet collecte aujourd'hui sur **France Travail, La Bonne Alternance et Adzuna** ;
+`--source` choisit la plateforme (voir « Collecte réelle » ci-dessous), et la déduplication par
+empreinte fait qu'une même offre republiée sur plusieurs d'entre elles n'entre qu'une fois dans le
+corpus.

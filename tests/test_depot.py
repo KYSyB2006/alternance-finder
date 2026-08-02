@@ -141,6 +141,7 @@ def test_ordre_des_valeurs_suit_les_colonnes():
         entreprise="Acme",
         commune="Belfort",
         code_rome="M1403",
+        url="https://employeur.example/postuler",
     )
 
     DepotOffres(connexion).enregistrer([offre])
@@ -150,6 +151,7 @@ def test_ordre_des_valeurs_suit_les_colonnes():
     assert params[COLONNES.index("intitule")] == "Data Analyst"
     assert params[COLONNES.index("code_rome")] == "M1403"
     assert params[COLONNES.index("empreinte")] == offre.empreinte
+    assert params[COLONNES.index("url")] == "https://employeur.example/postuler"
 
 
 # ── Journal des essais ───────────────────────────────────────────────────────
@@ -167,7 +169,16 @@ def test_journaliser_serialise_la_requete_en_json():
     sql, params = connexion.journal[0]
     assert "INSERT INTO essai_collecte" in sql
     assert json.loads(params[0]) == {"mots_cles": "data", "code_rome": "M1403"}
-    assert params[1:] == (40, 28, None, 2)
+    assert params[1:] == (40, 28, None, 2, "france_travail")
+
+
+def test_journaliser_accepte_une_source_explicite():
+    connexion = FausseConnexion()
+    DepotOffres(connexion).journaliser_essai(
+        {"code_rome": "M1806"}, nb_offres_recues=10, nb_offres_neuves=5, source="adzuna"
+    )
+    _, params = connexion.journal[0]
+    assert params[-1] == "adzuna"
 
 
 def test_journaliser_accepte_les_accents():
@@ -216,8 +227,8 @@ def test_rendement_calcule_par_appel():
     connexion = FausseConnexion(
         resultats=[
             [
-                ({"mots_cles": "data"}, 4, 8, 120, 30, 4, "2026-07-20"),
-                ({"mots_cles": "ia"}, 2, 4, 4, 0, 0, "2026-07-21"),
+                ({"mots_cles": "data"}, "france_travail", 4, 8, 120, 30, 4, "2026-07-20"),
+                ({"mots_cles": "ia"}, "france_travail", 2, 4, 4, 0, 0, "2026-07-21"),
             ]
         ]
     )
@@ -232,15 +243,35 @@ def test_rendement_calcule_par_appel():
     assert stats[1]["essais_qualifies"] == 0
 
 
+def test_rendement_distingue_par_source():
+    """Deux plateformes interrogees avec les memes mots-cles ne se melangent pas."""
+    connexion = FausseConnexion(
+        resultats=[
+            [
+                ({"mots_cles": "data"}, "france_travail", 4, 8, 120, 0, 0, "2026-07-20"),
+                ({"mots_cles": "data"}, "labonnealternance", 2, 4, 40, 0, 0, "2026-07-20"),
+            ]
+        ]
+    )
+
+    stats = DepotOffres(connexion).rendement_par_requete()
+
+    assert {s["source"] for s in stats} == {"france_travail", "labonnealternance"}
+
+
 def test_rendement_tolere_requete_serialisee_en_texte():
     """Selon le pilote, JSONB revient en dict ou en chaîne."""
-    connexion = FausseConnexion(resultats=[[('{"mots_cles": "data"}', 1, 1, 5, 0, 0, None)]])
+    connexion = FausseConnexion(
+        resultats=[[('{"mots_cles": "data"}', "france_travail", 1, 1, 5, 0, 0, None)]]
+    )
     stats = DepotOffres(connexion).rendement_par_requete()
     assert stats[0]["requete"] == {"mots_cles": "data"}
 
 
 def test_rendement_cout_nul_ne_divise_pas_par_zero():
-    connexion = FausseConnexion(resultats=[[({"mots_cles": "x"}, 0, 0, 0, 0, 0, None)]])
+    connexion = FausseConnexion(
+        resultats=[[({"mots_cles": "x"}, "france_travail", 0, 0, 0, 0, 0, None)]]
+    )
     assert DepotOffres(connexion).rendement_par_requete()[0]["rendement"] == 0.0
 
 
@@ -285,8 +316,10 @@ def test_essais_qualifies_distingue_jamais_qualifie_de_zero_pertinent():
     connexion = FausseConnexion(
         resultats=[
             [
-                ({"mots_cles": "jamais"}, 3, 3, 30, 0, 0, None),  # jamais qualifiee
-                ({"mots_cles": "sterile"}, 3, 3, 30, 0, 3, None),  # qualifiee, rien trouve
+                # jamais qualifiee
+                ({"mots_cles": "jamais"}, "france_travail", 3, 3, 30, 0, 0, None),
+                # qualifiee, rien trouve
+                ({"mots_cles": "sterile"}, "france_travail", 3, 3, 30, 0, 3, None),
             ]
         ]
     )

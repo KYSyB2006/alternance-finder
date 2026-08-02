@@ -5,10 +5,20 @@ Premier point d'entrée exécutable du projet. Sert deux usages :
 
     python scripts/collecter.py --mots-cles "alternance data" --max 300
     python scripts/collecter.py --rejouer          # depuis le cache, sans quota
+    python scripts/collecter.py --source labonnealternance --code-rome M1806
+    python scripts/collecter.py --source adzuna --mots-cles "alternance data"
 
 Le mode `--rejouer` relit le cache disque : il permet de travailler la
 normalisation et la déduplication sans consommer un seul appel d'API, ce qui
-est le mode de travail par défaut une fois le premier corpus constitué.
+est le mode de travail par défaut une fois le premier corpus constitué. Ce
+cache est spécifique au format France Travail — `--rejouer` n'est donc valable
+qu'avec `--source france_travail` (le défaut).
+
+`--source` choisit la plateforme interrogée parmi celles ouvertes au projet
+(voir `src/collecte/sources/`) : `france_travail` (défaut), `labonnealternance`
+ou `adzuna`. Chacune garde ses propres paramètres pertinents — `--mots-cles`
+n'a par exemple aucun effet sur La Bonne Alternance, qui ne recherche que par
+code ROME, département, RNCP ou géolocalisation.
 """
 
 from __future__ import annotations
@@ -26,7 +36,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from collecte.client import CacheReponses, ClientFranceTravail, Requete  # noqa: E402
 from collecte.depot import DepotOffres  # noqa: E402
 from collecte.normalisation import dedupliquer, depuis_reponse_api  # noqa: E402
+from collecte.sources.adzuna import SourceAdzuna  # noqa: E402
+from collecte.sources.labonnealternance import SourceLaBonneAlternance  # noqa: E402
 from config import charger_env, parametres_pg  # noqa: E402
+
+SOURCES_DISPONIBLES = ("france_travail", "labonnealternance", "adzuna")
 
 
 def statistiques(offres, doublons: int) -> None:
@@ -70,6 +84,12 @@ def main() -> int:
     parser.add_argument("--publiee-depuis", type=int)
     parser.add_argument("--max", type=int, default=150)
     parser.add_argument(
+        "--source",
+        choices=SOURCES_DISPONIBLES,
+        default="france_travail",
+        help="plateforme interrogee (defaut : france_travail)",
+    )
+    parser.add_argument(
         "--rejouer", action="store_true", help="relit le cache au lieu d'appeler l'API"
     )
     parser.add_argument(
@@ -89,12 +109,21 @@ def main() -> int:
     charger_env(racine / ".env")
     cache = CacheReponses(racine / "data" / "cache")
 
+    if args.rejouer and args.source != "france_travail":
+        print(
+            "--rejouer ne fonctionne qu'avec --source france_travail : le cache "
+            "disque est ecrit dans le format de cette API (voir data/cache/).",
+            file=sys.stderr,
+        )
+        return 1
+
     if args.rejouer:
         brutes = list(cache.rejouer())
         requete_journalisee = {"mode": "rejeu_cache"}
         cout_appels = 0  # un rejeu ne consomme rien : le rendement resterait fausse sinon
         print(f"Rejeu du cache : {len(brutes)} offres, aucun appel API consommé.")
-    else:
+        offres, doublons = dedupliquer([depuis_reponse_api(b) for b in brutes])
+    elif args.source == "france_travail":
         identifiant = os.environ.get("FT_CLIENT_ID")
         secret = os.environ.get("FT_CLIENT_SECRET")
         if not identifiant or not secret:
@@ -122,23 +151,71 @@ def main() -> int:
         requete_journalisee = {k: v for k, v in asdict(requete).items() if v is not None}
         cout_appels = client.appels_consommes
         print(f"Collecte terminée : {client.appels_consommes} appel(s) API consommé(s).")
+        offres, doublons = dedupliquer([depuis_reponse_api(b) for b in brutes])
+    else:
+        source = _construire_source(args.source)
+        if not source.disponible:
+            print(
+                f"Identifiants absents pour --source {args.source}. "
+                "Renseigner .env (voir .env.example).",
+                file=sys.stderr,
+            )
+            return 1
 
-    offres, doublons = dedupliquer([depuis_reponse_api(b) for b in brutes])
+        offres_normalisees = source.collecter(
+            args.mots_cles or "",
+            maximum=args.max,
+            code_rome=args.code_rome,
+            departement=args.departement,
+            publiee_depuis=args.publiee_depuis,
+        )
+        requete_journalisee = {
+            k: v
+            for k, v in {
+                "mots_cles": args.mots_cles,
+                "code_rome": args.code_rome,
+                "departement": args.departement,
+                "publiee_depuis": args.publiee_depuis,
+            }.items()
+            if v is not None
+        }
+        cout_appels = source.appels_consommes
+        print(f"Collecte terminée : {source.appels_consommes} appel(s) API consommé(s).")
+        offres, doublons = dedupliquer(offres_normalisees)
+
     statistiques(offres, doublons)
 
     if args.enregistrer:
-        code = enregistrer_en_base(offres, requete_journalisee, cout_appels)
+        code = enregistrer_en_base(offres, requete_journalisee, cout_appels, source=args.source)
         if code:
             return code
 
-    print(
-        "\n  Le corpus brut est dans data/cache/. "
-        "Relancer avec --rejouer pour retravailler sans quota."
-    )
+    if args.source == "france_travail":
+        print(
+            "\n  Le corpus brut est dans data/cache/. "
+            "Relancer avec --rejouer pour retravailler sans quota."
+        )
     return 0
 
 
-def enregistrer_en_base(offres, requete_journalisee, cout_appels) -> int:
+def _construire_source(nom: str):
+    """Instancie l'adaptateur correspondant à `--source`, depuis l'environnement.
+
+    Séparé de `collecte.sources.depuis_environnement` — qui construit les
+    trois sources d'un coup pour l'agent de veille — parce qu'ici l'appelant a
+    explicitement choisi une seule plateforme via `--source` et doit obtenir
+    un message d'erreur qui la nomme, pas une liste vide silencieuse.
+    """
+    if nom == "labonnealternance":
+        return SourceLaBonneAlternance(os.environ.get("LBA_API_KEY"))
+    if nom == "adzuna":
+        return SourceAdzuna(os.environ.get("ADZUNA_APP_ID"), os.environ.get("ADZUNA_APP_KEY"))
+    raise ValueError(f"source inconnue : {nom!r}")
+
+
+def enregistrer_en_base(
+    offres, requete_journalisee, cout_appels, source: str = "france_travail"
+) -> int:
     """Persiste le lot et journalise l'essai.
 
     Le doublon intra-lot a déjà été filtré ; ce qui est compté ici est le
@@ -170,6 +247,7 @@ def enregistrer_en_base(offres, requete_journalisee, cout_appels) -> int:
             nb_offres_recues=len(offres),
             nb_offres_neuves=resultat.inserees,
             cout_appels=cout_appels,
+            source=source,
         )
         total = depot.compter()
 

@@ -108,6 +108,10 @@ class Offre:
     source_id: str
     intitule: str
     empreinte: str = field(init=False)
+    # Plateforme d'origine. Valeur par defaut pour ne pas casser les appels
+    # existants — l'ajout d'une source ne doit pas obliger a reecrire ceux qui
+    # n'en utilisent qu'une.
+    source: str = "france_travail"
     description: str | None = None
     entreprise: str | None = None
     code_rome: str | None = None
@@ -117,6 +121,10 @@ class Offre:
     latitude: float | None = None
     longitude: float | None = None
     date_publication: datetime | None = None
+    # URL de candidature directe. Volontairement None plutot qu'une chaine
+    # vide quand la source n'en fournit pas : inventer un lien qui ne mene
+    # nulle part serait pire que ne pas en afficher.
+    url: str | None = None
 
     def __post_init__(self) -> None:
         self.empreinte = calculer_empreinte(self.intitule, self.entreprise, self.commune)
@@ -147,9 +155,19 @@ def depuis_reponse_api(brut: dict[str, Any]) -> Offre:
     """
     lieu = brut.get("lieuTravail") or {}
     entreprise = brut.get("entreprise") or {}
+    contact = brut.get("contact") or {}
+    origine = brut.get("origineOffre") or {}
 
     latitude = lieu.get("latitude")
     longitude = lieu.get("longitude")
+
+    # `contact.urlPostulation` est le lien de candidature direct quand
+    # l'employeur en a fourni un (environ 8 % des offres observees) ;
+    # `origineOffre.urlOrigine` — la fiche France Travail elle-meme, presente
+    # sur la grande majorite des offres (~74 %) — sert de repli, puisqu'on
+    # peut aussi postuler depuis cette page. Verifie sur un lot reel collecte
+    # le 2026-08-01 (voir data/cache/), pas devine.
+    url = _texte(contact.get("urlPostulation")) or _texte(origine.get("urlOrigine"))
 
     return Offre(
         source_id=str(brut.get("id", "")),
@@ -163,6 +181,7 @@ def depuis_reponse_api(brut: dict[str, Any]) -> Offre:
         latitude=float(latitude) if latitude not in (None, "") else None,
         longitude=float(longitude) if longitude not in (None, "") else None,
         date_publication=_date_iso(brut.get("dateCreation")),
+        url=url,
     )
 
 

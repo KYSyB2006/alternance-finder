@@ -75,8 +75,18 @@ def base_vierge(connexion):
         if pgvector_utilisable(connexion)
         else "003b_vecteurs_tableau.sql"
     )
-    for nom in ("001_schema_initial.sql", "002_recherche_plein_texte.sql", variante):
-        connexion.execute((MIGRATIONS / nom).read_text(encoding="utf-8"))
+    # Decouvert par glob, comme `initialiser.py` — pas une liste ecrite a la
+    # main. Une liste figee est ce qui a laisse passer une migration reelle
+    # (005_url_candidature.sql) : le fichier existait, s'appliquait tres bien
+    # en production via `initialiser.py --creer` (qui liste le dossier), mais
+    # pas ici, et `pytest -m integration` echouait avec `UndefinedColumn: url`
+    # sur les deux dialectes sans qu'aucune ligne du code teste ne soit en
+    # cause. Memes exclusions que `initialiser.py` : 003a et 003b sont
+    # exclusifs, seule la variante disponible sur ce serveur s'applique.
+    for chemin in sorted(MIGRATIONS.glob("*.sql")):
+        if chemin.name.startswith("003") and chemin.name != variante:
+            continue
+        connexion.execute(chemin.read_text(encoding="utf-8"))
     return connexion
 
 
@@ -119,8 +129,12 @@ def test_migrations_sont_idempotentes(base_vierge):
         if mode is ModeVectoriel.PGVECTOR
         else "003b_vecteurs_tableau.sql"
     )
-    for nom in ("001_schema_initial.sql", "002_recherche_plein_texte.sql", variante):
-        base_vierge.execute((MIGRATIONS / nom).read_text(encoding="utf-8"))
+    # Decouvert par glob, comme `base_vierge` : voir sa note pour la raison
+    # (une liste figee a deja laisse une migration reelle hors du test).
+    for chemin in sorted(MIGRATIONS.glob("*.sql")):
+        if chemin.name.startswith("003") and chemin.name != variante:
+            continue
+        base_vierge.execute(chemin.read_text(encoding="utf-8"))
 
 
 def test_mode_vectoriel_detecte(base_vierge):

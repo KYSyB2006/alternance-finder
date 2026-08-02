@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 TAILLE_LOT = 500
 
 COLONNES = (
+    "source",
     "source_id",
     "empreinte",
     "intitule",
@@ -41,6 +42,7 @@ COLONNES = (
     "latitude",
     "longitude",
     "date_publication",
+    "url",
 )
 
 
@@ -68,6 +70,7 @@ class ResultatInsertion:
 
 def _valeurs(offre: Offre) -> tuple[Any, ...]:
     return (
+        offre.source,
         offre.source_id,
         offre.empreinte,
         offre.intitule,
@@ -80,6 +83,7 @@ def _valeurs(offre: Offre) -> tuple[Any, ...]:
         offre.latitude,
         offre.longitude,
         offre.date_publication,
+        offre.url,
     )
 
 
@@ -146,6 +150,7 @@ class DepotOffres:
         nb_offres_neuves: int,
         cout_appels: int = 1,
         nb_pertinentes: int | None = None,
+        source: str = "france_travail",
     ) -> None:
         """Consigne le rendement d'une requête.
 
@@ -156,18 +161,30 @@ class DepotOffres:
         with self.connexion.cursor() as curseur:
             curseur.execute(
                 "INSERT INTO essai_collecte "
-                "(requete, nb_offres_recues, nb_offres_neuves, nb_pertinentes, cout_appels) "
-                "VALUES (%s, %s, %s, %s, %s)",
+                "(requete, nb_offres_recues, nb_offres_neuves, nb_pertinentes, "
+                " cout_appels, source) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
                 (
                     json.dumps(requete, ensure_ascii=False),
                     nb_offres_recues,
                     nb_offres_neuves,
                     nb_pertinentes,
                     cout_appels,
+                    source,
                 ),
             )
 
     # ── Lecture ──────────────────────────────────────────────────────────────
+
+    def compter_par_source(self) -> dict[str, int]:
+        """Nombre d'offres par plateforme d'origine.
+
+        Sert a decider ou depenser le quota : une plateforme qui n'apporte
+        presque rien d'inedit ne merite pas la moitie des appels.
+        """
+        with self.connexion.cursor() as curseur:
+            curseur.execute("SELECT source, COUNT(*) FROM offre GROUP BY source ORDER BY 2 DESC")
+            return {source: int(n) for source, n in curseur.fetchall()}
 
     def compter(self) -> int:
         with self.connexion.cursor() as curseur:
@@ -234,6 +251,7 @@ class DepotOffres:
         with self.connexion.cursor() as curseur:
             curseur.execute(
                 "SELECT requete, "
+                "       source, "
                 "       COUNT(*)                    AS nb_essais, "
                 "       SUM(cout_appels)            AS cout_total, "
                 "       SUM(nb_offres_neuves)       AS neuves_total, "
@@ -245,16 +263,17 @@ class DepotOffres:
                 # neuves — il choisirait le repli sans que rien ne le signale.
                 "       COUNT(nb_pertinentes)       AS essais_qualifies, "
                 "       MAX(horodatage)             AS dernier_essai "
-                "FROM essai_collecte GROUP BY requete"
+                "FROM essai_collecte GROUP BY requete, source"
             )
             lignes = curseur.fetchall()
 
         stats = []
-        for requete, nb_essais, cout, neuves, pertinentes, qualifies, dernier in lignes:
+        for requete, source, nb_essais, cout, neuves, pertinentes, qualifies, dernier in lignes:
             cout = int(cout or 0)
             stats.append(
                 {
                     "requete": requete if isinstance(requete, dict) else json.loads(requete),
+                    "source": source,
                     "nb_essais": int(nb_essais),
                     "cout_total": cout,
                     "neuves_total": int(neuves or 0),

@@ -149,3 +149,39 @@ def test_plusieurs_metiers_et_plusieurs_zones():
     assert len({o[3] for o in offres}) >= 3  # codes ROME
     assert len({o[2] for o in offres}) >= 5  # lieux
     assert len({o[5] for o in offres}) >= 5  # entreprises
+
+
+# ── URL de candidature : ni absente partout, ni presente partout ─────────────
+#
+# Un corpus de demo ou chaque offre a une URL laisserait croire que le bouton
+# « Postuler » est toujours pose sur du vrai. Un corpus ou aucune n'en a
+# rendrait le bouton indemontrable via `scripts/demo.py` — exactement le
+# defaut observe : la demo tournait sur ce corpus et le bouton n'apparaissait
+# jamais, pour une raison entierement etrangere au code de recherche.
+
+
+def test_une_partie_des_offres_de_demo_porte_une_url():
+    brutes = construire(200)
+    avec_url = sum(1 for b in brutes if b.get("origineOffre", {}).get("urlOrigine"))
+    assert 0 < avec_url < len(brutes), (
+        f"{avec_url} sur {len(brutes)} : le bouton Postuler doit etre demontrable "
+        "et son absence aussi"
+    )
+
+
+def test_l_url_de_demo_traverse_la_normalisation():
+    """Le format doit rester celui de `depuis_reponse_api` : `origineOffre.urlOrigine`.
+
+    Reutiliser ce chemin plutot qu'un champ `url` direct evite un deuxieme
+    endroit ou l'extraction pourrait diverger de ce qui arrive d'un vrai appel
+    France Travail.
+    """
+    brutes = construire(20)
+    offres = [depuis_reponse_api(b) for b in brutes]
+    avec_url = [o for o in offres if o.url is not None]
+    sans_url = [o for o in offres if o.url is None]
+
+    assert avec_url, "aucune offre de demo n'expose d'URL de candidature"
+    assert sans_url, "toutes les offres de demo ont une URL : le cas absent n'est plus demontre"
+    for offre in avec_url:
+        assert offre.url.startswith("https://example.com/"), offre.url

@@ -4,12 +4,27 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Recherche sémantique d'offres d'alternance</title>
+<meta name="description" content="Recherche en langage naturel d'offres d'alternance, comparée à la référence par mots-clés.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231552e0'/%3E%3Cpath d='M13 20a7 7 0 1 1 4.9-2.05M22 22l-3.6-3.6' stroke='%23fff' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+  // Applique le theme mémorisé avant le premier rendu, pour eviter un flash
+  // de theme incorrect entre la page blanche et le CSS charge.
+  try {
+    var t = localStorage.getItem("theme");
+    if (t === "clair" || t === "sombre") document.documentElement.setAttribute("data-theme", t);
+  } catch (e) {}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#fafbfd; --surface:#fff; --surface-2:#f5f7fb;
     --border:#e4e9f2; --border-fort:#cfd8e6;
     --texte:#0a0e1a; --texte-doux:#4b5566; --texte-pale:#727d90;
     --bleu:#1552e0; --bleu-vif:#2f6bff; --bleu-clair:#eef3ff; --bleu-bord:#c9dbff;
+    --violet:#7c5cff; --violet-clair:#efeaff;
     --ambre:#a8560a; --ambre-clair:#fff7ee; --ambre-bord:#f2e0c6;
     --vert:#0d6f46; --vert-clair:#ecfaf3; --vert-bord:#c3e8d5;
     --rouge:#b42318; --rouge-clair:#fef3f2;
@@ -18,33 +33,94 @@
     --ombre:0 1px 2px rgba(10,14,26,.04),0 2px 8px -2px rgba(10,14,26,.06);
     --ombre-forte:0 12px 34px -14px rgba(10,14,26,.26);
     --r:12px;
+    color-scheme:light;
   }
   @media (prefers-color-scheme: dark){
-    :root{
+    :root:not([data-theme="clair"]){
       --bg:#070a11; --surface:#0e131d; --surface-2:#141a26;
       --border:#1b2230; --border-fort:#2b3343;
       --texte:#f1f4fa; --texte-doux:#9aa4b6; --texte-pale:#6d7686;
       --bleu:#5b9dff; --bleu-vif:#7db0ff; --bleu-clair:#101d33; --bleu-bord:#254069;
+      --violet:#a996ff; --violet-clair:#191233;
       --ambre:#f0b45f; --ambre-clair:#191307; --ambre-bord:#3c2f17;
       --vert:#4ade80; --vert-clair:#0c1f15; --vert-bord:#1d3d2b;
       --rouge:#ff8a80; --rouge-clair:#22110f;
       --ombre-forte:0 12px 34px -14px rgba(0,0,0,.7);
+      color-scheme:dark;
     }
+  }
+  :root[data-theme="sombre"]{
+    --bg:#070a11; --surface:#0e131d; --surface-2:#141a26;
+    --border:#1b2230; --border-fort:#2b3343;
+    --texte:#f1f4fa; --texte-doux:#9aa4b6; --texte-pale:#6d7686;
+    --bleu:#5b9dff; --bleu-vif:#7db0ff; --bleu-clair:#101d33; --bleu-bord:#254069;
+    --violet:#a996ff; --violet-clair:#191233;
+    --ambre:#f0b45f; --ambre-clair:#191307; --ambre-bord:#3c2f17;
+    --vert:#4ade80; --vert-clair:#0c1f15; --vert-bord:#1d3d2b;
+    --rouge:#ff8a80; --rouge-clair:#22110f;
+    --ombre-forte:0 12px 34px -14px rgba(0,0,0,.7);
+    color-scheme:dark;
   }
   *{box-sizing:border-box;}
   html{scroll-behavior:smooth;}
   body{
     margin:0;background:var(--bg);color:var(--texte);
     font-family:var(--sans);line-height:1.55;
-    -webkit-font-smoothing:antialiased;
+    -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+    transition:background-color .2s ease, color .2s ease;
   }
-  .cadre{max-width:980px;margin:0 auto;padding:0 22px;}
+  .cadre{max-width:1040px;margin:0 auto;padding:0 22px;position:relative;}
+
+  :focus-visible{outline:2px solid var(--bleu);outline-offset:2px;border-radius:6px;}
+
+  /* ── Halo de fond ──────────────────────────────────────────────────────── */
+  .halo{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;}
+  .halo::before,.halo::after{
+    content:"";position:absolute;border-radius:50%;filter:blur(60px);opacity:.35;
+  }
+  .halo::before{
+    width:560px;height:560px;top:-260px;left:50%;transform:translateX(-72%);
+    background:radial-gradient(circle,var(--bleu-vif),transparent 70%);
+  }
+  .halo::after{
+    width:460px;height:460px;top:-220px;left:50%;transform:translateX(18%);
+    background:radial-gradient(circle,var(--violet),transparent 70%);
+  }
+  @media (prefers-color-scheme: dark){.halo::before,.halo::after{opacity:.16;}}
+  :root[data-theme="sombre"] .halo::before,:root[data-theme="sombre"] .halo::after{opacity:.16;}
+  @media (max-width:620px){.halo{display:none;}}
 
   /* ── En-tête ───────────────────────────────────────────────────────────── */
-  header{padding:30px 0 0;}
+  header{padding:34px 0 0;}
   .barre-haut{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;}
-  h1{margin:0 0 4px;font-size:24px;font-weight:800;letter-spacing:-.6px;}
+  .marque{display:flex;align-items:center;gap:11px;}
+  .logo{
+    width:34px;height:34px;border-radius:10px;flex-shrink:0;
+    background:linear-gradient(155deg,var(--bleu-vif),var(--violet));
+    display:flex;align-items:center;justify-content:center;
+    box-shadow:0 4px 14px -4px color-mix(in srgb, var(--bleu) 55%, transparent);
+  }
+  .logo svg{width:18px;height:18px;color:#fff;}
+  h1{margin:0 0 4px;font-size:23px;font-weight:800;letter-spacing:-.6px;}
   .sous-titre{margin:0;color:var(--texte-doux);font-size:14px;max-width:56ch;}
+
+  .actions-entete{display:flex;align-items:center;gap:8px;flex-shrink:0;}
+  .bouton-icone{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:34px;height:34px;border-radius:999px;border:1px solid var(--border-fort);
+    background:var(--surface);color:var(--texte-doux);cursor:pointer;
+    transition:all .18s;flex-shrink:0;
+  }
+  .bouton-icone:hover{border-color:var(--bleu);color:var(--bleu);transform:translateY(-1px);}
+  .bouton-icone svg{width:16px;height:16px;}
+  .bouton-icone .icone-sombre{display:none;}
+  :root[data-theme="sombre"] .bouton-icone .icone-claire{display:none;}
+  :root[data-theme="sombre"] .bouton-icone .icone-sombre{display:block;}
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="clair"]) .bouton-icone .icone-claire{display:none;}
+    :root:not([data-theme="clair"]) .bouton-icone .icone-sombre{display:block;}
+  }
+
   .lien-annoter{
     display:inline-flex;align-items:center;gap:7px;flex-shrink:0;
     padding:8px 14px;border:1px solid var(--border-fort);border-radius:999px;
@@ -54,7 +130,7 @@
   .lien-annoter:hover{border-color:var(--bleu);color:var(--bleu);transform:translateY(-1px);}
 
   .etat{
-    display:flex;flex-wrap:wrap;gap:7px;margin-top:16px;
+    display:flex;flex-wrap:wrap;gap:7px;margin-top:18px;
     padding-bottom:20px;border-bottom:1px solid var(--border);
   }
   .puce{
@@ -66,9 +142,11 @@
   .puce.alerte{background:var(--ambre-clair);border-color:var(--ambre-bord);color:var(--ambre);}
   .point{width:6px;height:6px;border-radius:50%;background:var(--vert);flex-shrink:0;}
   .point.ko{background:var(--rouge);}
+  @keyframes pouls{0%,100%{opacity:1;}50%{opacity:.35;}}
+  .point:not(.ko){animation:pouls 2.4s ease-in-out infinite;}
 
   /* ── Recherche ─────────────────────────────────────────────────────────── */
-  .recherche{display:flex;gap:9px;margin:24px 0 12px;}
+  .recherche{display:flex;gap:9px;margin:26px 0 12px;}
   .champ{position:relative;flex:1;}
   .champ svg{
     position:absolute;left:15px;top:50%;transform:translateY(-50%);
@@ -80,19 +158,30 @@
     border:1px solid var(--border-fort);border-radius:var(--r);
     transition:border-color .18s, box-shadow .18s;
   }
+  /* Un placeholder droit se confond avec une valeur saisie — le champ
+     Departements en etait la preuve : "90,25" ressemblait a un vrai filtre
+     actif. L'italique le distingue au premier coup d'oeil, sans texte en plus. */
+  ::placeholder{font-style:italic;opacity:.85;}
   input[type=text]:focus{
     outline:none;border-color:var(--bleu);
     box-shadow:0 0 0 3.5px var(--bleu-clair);
   }
   button.principal{
-    padding:0 24px;background:var(--texte);color:var(--bg);
+    position:relative;padding:0 24px;background:var(--texte);color:var(--bg);
     border:none;border-radius:var(--r);font-size:14.5px;font-weight:650;
     font-family:inherit;cursor:pointer;transition:opacity .18s, transform .1s;
     white-space:nowrap;
   }
   button.principal:hover{opacity:.86;}
   button.principal:active{transform:scale(.98);}
-  button.principal:disabled{opacity:.45;cursor:not-allowed;}
+  button.principal:disabled{cursor:not-allowed;}
+  button.principal.chargement{color:transparent;opacity:.75;}
+  button.principal .spinner{
+    display:none;position:absolute;inset:0;margin:auto;width:16px;height:16px;
+    border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;
+  }
+  button.principal.chargement .spinner{display:block;animation:tourne .7s linear infinite;}
+  @keyframes tourne{to{transform:rotate(360deg);}}
 
   .suggestions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px;}
   .suggestion{
@@ -143,9 +232,23 @@
   .onglet[aria-selected=true]{background:var(--surface);color:var(--texte);box-shadow:var(--ombre);}
 
   /* ── Résultats ─────────────────────────────────────────────────────────── */
-  .bloc-systeme{margin-bottom:30px;animation:apparait .3s ease both;}
+  #sortie{display:grid;gap:22px;}
+  @media (min-width:860px){
+    #sortie{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start;}
+    /* Colle uniquement en grille cote-a-cote : trois colonnes de longueurs
+       differentes en mode comparaison font vite perdre de vue quel libelle
+       (S0/S1/S2) correspond a ce qu'on regarde apres quelques ecrans de
+       defilement. Restreint au desktop pour eviter plusieurs en-tetes
+       collants qui se chevauchent une fois les blocs empiles en mobile. */
+    .entete-systeme{
+      position:sticky;top:0;z-index:2;
+      background:color-mix(in srgb, var(--bg) 88%, transparent);
+      backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    }
+  }
+  .bloc-systeme{margin-bottom:0;animation:apparait .3s ease both;min-width:0;}
   .entete-systeme{
-    display:flex;align-items:baseline;gap:10px;margin-bottom:12px;
+    display:flex;align-items:baseline;gap:10px;margin-bottom:12px;flex-wrap:wrap;
     padding-bottom:9px;border-bottom:1px solid var(--border);
   }
   .entete-systeme h2{margin:0;font-size:14px;font-weight:700;letter-spacing:-.2px;}
@@ -155,16 +258,35 @@
     color:var(--bleu);border:1px solid var(--bleu-bord);
   }
   .explication{font-size:12.5px;color:var(--texte-pale);margin-left:auto;text-align:right;}
+  /* Utile surtout en mode comparaison : les trois colonnes n'ont pas
+     forcement la meme longueur, et rien d'autre ne le signale avant de
+     scroller jusqu'en bas de chacune. */
+  .compte-resultats{
+    font-family:var(--mono);font-size:11px;font-weight:600;color:var(--texte-pale);
+    padding:2px 7px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);
+    flex-shrink:0;
+  }
 
   ol.resultats{list-style:none;margin:0;padding:0;}
   li.resultat{
-    display:grid;grid-template-columns:34px 1fr auto;gap:14px;align-items:start;
+    --accent:transparent;
+    display:grid;grid-template-columns:30px 1fr auto;gap:14px;align-items:start;
     padding:13px 15px;margin-bottom:7px;
     background:var(--surface);border:1px solid var(--border);border-radius:var(--r);
+    box-shadow:inset 3px 0 0 0 var(--accent);
     transition:border-color .18s, transform .18s, box-shadow .18s;
     animation:apparait .32s ease both;
   }
-  li.resultat:hover{border-color:var(--border-fort);transform:translateX(2px);box-shadow:var(--ombre);}
+  /* Meme code couleur que la jauge, mais applique sur toute la carte : plus
+     rapide a balayer visuellement sur une liste de dix qu'une barre de 58px
+     de large en bout de ligne. */
+  li.resultat.haut{--accent:var(--vert);}
+  li.resultat.moyen{--accent:var(--bleu);}
+  li.resultat.bas{--accent:var(--ambre);}
+  li.resultat:hover{
+    border-color:var(--bleu-bord);transform:translateY(-1px);
+    box-shadow:inset 3px 0 0 0 var(--accent), var(--ombre);
+  }
   .rang{
     font-family:var(--mono);font-size:12px;font-weight:700;color:var(--texte-pale);
     text-align:right;padding-top:2px;
@@ -172,17 +294,32 @@
   .titre{font-weight:640;font-size:14.5px;letter-spacing:-.15px;margin-bottom:3px;}
   .meta{font-size:12.5px;color:var(--texte-pale);}
   .meta .sep{opacity:.4;margin:0 5px;}
+  /* Seule action reelle de la carte : distincte du survol passif de la
+     carte (qui ne fait que la souligner visuellement), pour que la promesse
+     d'interaction du survol se tienne quand un lien existe. */
+  .postuler{
+    display:inline-flex;align-items:center;gap:5px;margin-top:8px;
+    padding:4px 10px;border-radius:999px;border:1px solid var(--bleu-bord);
+    background:var(--bleu-clair);color:var(--bleu);
+    font-size:12px;font-weight:650;text-decoration:none;transition:all .16s;
+  }
+  .postuler:hover{background:var(--bleu);border-color:var(--bleu);color:#fff;transform:translateY(-1px);}
+  .postuler svg{flex-shrink:0;}
 
   .score{display:flex;flex-direction:column;align-items:flex-end;gap:5px;padding-top:2px;}
   .score-valeur{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--texte-doux);}
   .jauge{width:58px;height:4px;border-radius:2px;background:var(--border);overflow:hidden;}
-  .jauge span{display:block;height:100%;background:var(--bleu);border-radius:2px;transition:width .5s cubic-bezier(.2,.8,.2,1);}
+  .jauge span{display:block;height:100%;border-radius:2px;background:var(--bleu);transition:width .5s cubic-bezier(.2,.8,.2,1);}
+  .jauge span.haut{background:var(--vert);}
+  .jauge span.moyen{background:var(--bleu);}
+  .jauge span.bas{background:var(--ambre);}
 
   /* ── États ─────────────────────────────────────────────────────────────── */
   .vide,.erreur{
-    padding:26px 20px;border-radius:var(--r);text-align:center;
+    padding:30px 20px;border-radius:var(--r);text-align:center;
     font-size:13.5px;border:1px dashed var(--border-fort);color:var(--texte-pale);
   }
+  .vide svg{width:22px;height:22px;color:var(--texte-pale);margin-bottom:8px;opacity:.7;}
   .erreur{
     background:var(--rouge-clair);border-color:var(--rouge);
     color:var(--rouge);text-align:left;border-style:solid;
@@ -198,7 +335,7 @@
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
 
   footer{
-    margin:44px 0 30px;padding-top:20px;border-top:1px solid var(--border);
+    margin:48px 0 30px;padding-top:20px;border-top:1px solid var(--border);
     font-size:12.5px;color:var(--texte-pale);
   }
   footer code{font-family:var(--mono);font-size:11.5px;background:var(--surface-2);padding:2px 6px;border-radius:5px;}
@@ -206,7 +343,7 @@
   @media (max-width:620px){
     .recherche{flex-direction:column;}
     button.principal{padding:13px;}
-    li.resultat{grid-template-columns:26px 1fr;}
+    li.resultat{grid-template-columns:24px 1fr;}
     .score{grid-column:2;flex-direction:row;align-items:center;gap:9px;}
     .explication{margin-left:0;text-align:left;width:100%;}
     .entete-systeme{flex-wrap:wrap;}
@@ -214,23 +351,42 @@
 </style>
 </head>
 <body>
+<div class="halo" aria-hidden="true"></div>
 <div class="cadre">
 
   <header>
     <div class="barre-haut">
-      <div>
-        <h1>Recherche d'offres d'alternance</h1>
-        <p class="sous-titre">
-          Recherche en langage naturel, comparée à la référence par mots-clés.
-          Les trois systèmes restent accessibles pour que l'écart soit vérifiable.
-        </p>
+      <div class="marque">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+            <circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div>
+          <h1>Recherche d'offres d'alternance</h1>
+          <p class="sous-titre">
+            Recherche en langage naturel, comparée à la référence par mots-clés.
+            Les trois systèmes restent accessibles pour que l'écart soit vérifiable.
+          </p>
+        </div>
       </div>
-      <a class="lien-annoter" href="/annotation">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
-          <path d="M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>
-        </svg>
-        Annoter
-      </a>
+      <div class="actions-entete">
+        <button type="button" class="bouton-icone" id="bascule-theme" aria-label="Changer de thème" title="Changer de thème">
+          <svg class="icone-claire" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke-linecap="round"/>
+          </svg>
+          <svg class="icone-sombre" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+            <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>
+          </svg>
+        </button>
+        <a class="lien-annoter" href="/annotation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+            <path d="M9 11l3 3L22 4M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>
+          </svg>
+          Annoter
+        </a>
+      </div>
     </div>
     <div class="etat" id="etat"></div>
   </header>
@@ -243,7 +399,10 @@
       <input type="text" id="requete" placeholder="analyse de données, chargé d'études, développement web…"
              autocomplete="off" spellcheck="false">
     </div>
-    <button class="principal" id="lancer">Rechercher</button>
+    <button class="principal" id="lancer">
+      <span class="spinner" aria-hidden="true"></span>
+      <span>Rechercher</span>
+    </button>
   </div>
 
   <div class="suggestions" id="suggestions"></div>
@@ -264,7 +423,7 @@
     </div>
     <div class="filtre">
       <label for="departements">Départements</label>
-      <input type="text" class="court" id="departements" placeholder="90,25" autocomplete="off">
+      <input type="text" class="court" id="departements" placeholder="ex. 90, 25" autocomplete="off">
     </div>
     <div class="filtre">
       <label for="k">Résultats</label>
@@ -278,7 +437,7 @@
     <button class="onglet" role="tab" data-mode="comparer" aria-selected="false">Comparer les trois</button>
   </div>
 
-  <div id="sortie"></div>
+  <div id="sortie" aria-live="polite"></div>
 
   <footer>
     Les filtres symboliques n'activent le système <code>S2</code> que s'ils sont renseignés ;
@@ -321,6 +480,18 @@
     return d.innerHTML;
   }
 
+  /* ── Thème ───────────────────────────────────────────────────────────── */
+
+  function basculerTheme(){
+    const systemeSombre = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const actuel = document.documentElement.getAttribute("data-theme")
+      || (systemeSombre ? "sombre" : "clair");
+    const suivant = actuel === "sombre" ? "clair" : "sombre";
+    document.documentElement.setAttribute("data-theme", suivant);
+    try { localStorage.setItem("theme", suivant); } catch (e) {}
+  }
+  $("bascule-theme").addEventListener("click", basculerTheme);
+
   /* ── Filtres ─────────────────────────────────────────────────────────── */
 
   function contraintes(){
@@ -344,10 +515,20 @@
 
   /* ── Rendu ───────────────────────────────────────────────────────────── */
 
+  function paletteScore(score){
+    if (score >= 0.6) return "haut";
+    if (score >= 0.3) return "moyen";
+    return "bas";
+  }
+
   function rendreListe(resultats, demandes){
     if (!resultats.length){
-      return '<div class="vide">Aucun résultat au-dessus du seuil de pertinence. '
-           + 'Le corpus est peut-être trop restreint, ou les filtres trop stricts.</div>';
+      return `<div class="vide">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3" stroke-linecap="round"/>
+        </svg><br>
+        Aucun résultat au-dessus du seuil de pertinence.
+        Le corpus est peut-être trop restreint, ou les filtres trop stricts.</div>`;
     }
 
     // Rendre moins que demande est un choix, pas un manque. Sans cette
@@ -363,15 +544,28 @@
       const lieu = [r.entreprise, r.commune].filter(Boolean)
         .map(echapper).join('<span class="sep">·</span>');
       const pc = Math.max(0, Math.min(100, Math.round(r.score * 100)));
-      return `<li class="resultat" style="animation-delay:${i * 22}ms">
+      const palette = paletteScore(r.score);
+      // Pas de lien pour ~26 % des offres France Travail et une part
+      // inconnue des autres sources — aucune URL n'est inventee : sans
+      // r.url, la carte reste identique a avant, sans bouton casse.
+      const postuler = r.url
+        ? `<a class="postuler" href="${echapper(r.url)}" target="_blank" rel="noopener noreferrer">
+             Postuler
+             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" width="11" height="11">
+               <path d="M7 17L17 7M8 7h9v9" stroke-linecap="round" stroke-linejoin="round"/>
+             </svg>
+           </a>`
+        : "";
+      return `<li class="resultat ${palette}" style="animation-delay:${i * 22}ms">
         <div class="rang">${r.rang}</div>
         <div>
           <div class="titre">${echapper(r.intitule)}</div>
           <div class="meta">${lieu || "lieu non précisé"}</div>
+          ${postuler}
         </div>
         <div class="score">
           <span class="score-valeur">${r.score.toFixed(3)}</span>
-          <span class="jauge"><span style="width:${pc}%"></span></span>
+          <span class="jauge"><span class="${palette}" style="width:${pc}%"></span></span>
         </div>
       </li>`;
     }).join("") + "</ol>";
@@ -383,6 +577,7 @@
       <div class="entete-systeme">
         <span class="code-systeme">${code}</span>
         <h2>${nom}</h2>
+        <span class="compte-resultats">${resultats.length}</span>
         <span class="explication">${explication}</span>
       </div>
       ${rendreListe(resultats, demandes)}
@@ -405,6 +600,7 @@
 
     enCours = true;
     $("lancer").disabled = true;
+    $("lancer").classList.add("chargement");
     sortie.innerHTML = squelette(4);
 
     const p = contraintes();
@@ -438,6 +634,7 @@
     } finally {
       enCours = false;
       $("lancer").disabled = false;
+      $("lancer").classList.remove("chargement");
     }
   }
 

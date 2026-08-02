@@ -12,6 +12,17 @@ ce journal qui alimentera la décision du cycle suivant.
 Sans `--lancer`, le script affiche le plan sans consommer de quota. C'est le
 mode par défaut, parce qu'un quota dépensé ne se récupère pas et qu'il vaut
 mieux voir ce que l'agent compte faire avant qu'il ne le fasse.
+
+Sources multiples
+------------------
+Le budget planifié par l'agent reste exprimé en nombre de requêtes (voir
+`agents.veille.planifier`), pas en appels. Depuis l'ouverture aux sources
+multiples, chaque requête planifiée est lancée contre **toutes** les
+plateformes configurées (`collecte.sources.depuis_environnement`), pas une
+seule : le coût réel d'un cycle est donc le budget multiplié par le nombre de
+sources disponibles, pas égal au budget. C'est un choix — obtenir plus
+d'offres inédites sur la même requête plutôt que d'élargir l'espace de
+requêtes — pas un oubli.
 """
 
 from __future__ import annotations
@@ -25,7 +36,8 @@ sys.path.insert(0, str(RACINE / "src"))
 
 from agents.veille import grille_candidates, planifier  # noqa: E402
 from collecte.depot import DepotOffres  # noqa: E402
-from collecte.normalisation import dedupliquer, depuis_reponse_api  # noqa: E402
+from collecte.normalisation import dedupliquer  # noqa: E402
+from collecte.sources import depuis_environnement  # noqa: E402
 from config import charger_env, parametres_pg  # noqa: E402
 
 GRAS, ATTENUE, JAUNE, VERT, FIN = "\033[1m", "\033[2m", "\033[93m", "\033[92m", "\033[0m"
@@ -149,58 +161,58 @@ def principal() -> int:
             return 0
 
         # ── Exécution ────────────────────────────────────────────────────────
-        try:
-            from collecte.client import ClientFranceTravail, Requete
-        except ImportError as erreur:
-            print(f"\nClient indisponible : {erreur}\n", file=sys.stderr)
-            return 2
-
-        try:
-            client = ClientFranceTravail()
-        except Exception as erreur:
-            print(f"\nIdentifiants API manquants : {str(erreur).splitlines()[0]}", file=sys.stderr)
-            print("Renseigner FT_CLIENT_ID et FT_CLIENT_SECRET dans .env\n", file=sys.stderr)
+        sources = depuis_environnement()
+        if not sources:
+            print(
+                "\nAucune source configuree. Renseigner au moins l'un de : "
+                "FT_CLIENT_ID/FT_CLIENT_SECRET, LBA_API_KEY, "
+                "ADZUNA_APP_ID/ADZUNA_APP_KEY dans .env\n",
+                file=sys.stderr,
+            )
             return 1
 
-        print(f"\n{GRAS}Collecte{FIN}\n")
+        print(f"\n{GRAS}Collecte{FIN}  ·  sources : {', '.join(s.nom for s in sources)}\n")
         total_neuves = 0
         for etat in plan.exploitation + plan.exploration:
-            requete = Requete(
-                mots_cles=etat.requete.get("mots_cles"),
-                code_rome=etat.requete.get("code_rome"),
-                departement=etat.requete.get("departement"),
-                publiee_depuis=etat.requete.get("publiee_depuis"),
-            )
-            # `appels_consommes` est cumulatif sur la duree de vie du client :
-            # on releve avant et apres pour obtenir le cout de cette requete
-            # seule. Journaliser le cumul fausserait tous les rendements, en
-            # attribuant a chaque requete le cout de toutes les precedentes.
-            avant = client.appels_consommes
-            try:
-                brutes = client.collecter(requete, maximum=arguments.max)
-                cout = client.appels_consommes - avant
-            except Exception as erreur:
-                # Un echec sur une requete ne doit pas perdre le travail des
-                # autres : on journalise et on poursuit.
-                print(
-                    f"  {JAUNE}echec{FIN} {_decrire(etat.requete)[:44]} — "
-                    f"{str(erreur).splitlines()[0][:50]}"
-                )
-                continue
+            for source in sources:
+                # `appels_consommes` est cumulatif sur la duree de vie de la
+                # source : on releve avant et apres pour obtenir le cout de
+                # cette requete seule. Journaliser le cumul fausserait tous
+                # les rendements, en attribuant a chaque requete le cout de
+                # toutes les precedentes.
+                avant = source.appels_consommes
+                try:
+                    offres_brutes = source.collecter(
+                        etat.requete.get("mots_cles") or "",
+                        maximum=arguments.max,
+                        code_rome=etat.requete.get("code_rome"),
+                        departement=etat.requete.get("departement"),
+                        publiee_depuis=etat.requete.get("publiee_depuis"),
+                    )
+                    cout = source.appels_consommes - avant
+                except Exception as erreur:
+                    # Un echec sur une requete/source ne doit pas perdre le
+                    # travail des autres : on journalise et on poursuit.
+                    print(
+                        f"  {JAUNE}echec{FIN} [{source.nom}] {_decrire(etat.requete)[:36]} — "
+                        f"{str(erreur).splitlines()[0][:50]}"
+                    )
+                    continue
 
-            offres, _ = dedupliquer([depuis_reponse_api(b) for b in brutes])
-            resultat = depot.enregistrer(offres)
-            depot.journaliser_essai(
-                etat.requete,
-                nb_offres_recues=len(offres),
-                nb_offres_neuves=resultat.inserees,
-                cout_appels=cout,
-            )
-            total_neuves += resultat.inserees
-            print(
-                f"  {VERT}ok{FIN}    {_decrire(etat.requete)[:44]:<46} "
-                f"{len(offres):>4} recues, {resultat.inserees:>4} neuves, {cout} appel(s)"
-            )
+                offres, _ = dedupliquer(offres_brutes)
+                resultat = depot.enregistrer(offres)
+                depot.journaliser_essai(
+                    etat.requete,
+                    nb_offres_recues=len(offres),
+                    nb_offres_neuves=resultat.inserees,
+                    cout_appels=cout,
+                    source=source.nom,
+                )
+                total_neuves += resultat.inserees
+                print(
+                    f"  {VERT}ok{FIN}    [{source.nom:<16}] {_decrire(etat.requete)[:36]:<38} "
+                    f"{len(offres):>4} recues, {resultat.inserees:>4} neuves, {cout} appel(s)"
+                )
 
         print(f"\n{VERT}{total_neuves} offre(s) neuve(s) ajoutee(s).{FIN}")
         print(f"{ATTENUE}Indexer ensuite :  python scripts/indexer.py{FIN}\n")

@@ -114,6 +114,7 @@ def test_recherche_reponse_bien_formee(client_configure):
         "commune",
         "score",
         "rang",
+        "url",
     }
 
 

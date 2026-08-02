@@ -353,6 +353,12 @@ jobs:
         # Les deux variantes 003 sont couvertes. La precedente version ne
         # rejouait que 003a : une erreur de syntaxe dans le repli n'aurait
         # ete vue qu'ailleurs, et son idempotence pas du tout.
+        #
+        # Les migrations posterieures a 003 sont decouvertes par glob, pas
+        # listees a la main : une liste figee ici serait exactement le defaut
+        # qui a laisse 005_url_candidature.sql hors de `pytest -m integration`
+        # pendant tout un chantier (voir CLAUDE.md). Ce job ne testait jusqu'ici
+        # ni 004 ni 005 : leur idempotence etait affirmee, jamais verifiee.
         run: |
           python - <<'PY'
           import pathlib, sys, psycopg
@@ -360,6 +366,10 @@ jobs:
           COMMUNES = ["001_schema_initial.sql", "002_recherche_plein_texte.sql"]
           VARIANTES = ["003a_vecteurs_pgvector.sql", "003b_vecteurs_tableau.sql"]
           dossier = pathlib.Path("db/migrations")
+          POSTERIEURES = sorted(
+              p.name for p in dossier.glob("*.sql")
+              if not p.name.startswith(("001", "002", "003"))
+          )
 
           def appliquer(connexion, noms):
               for nom in noms:
@@ -373,11 +383,12 @@ jobs:
                       "DROP TABLE IF EXISTS qualification, annotation, "
                       "essai_collecte, offre CASCADE"
                   )
+                  sequence = COMMUNES + [variante] + POSTERIEURES
                   try:
-                      appliquer(connexion, COMMUNES + [variante])
-                      print(f"::notice::{variante} appliquee")
-                      appliquer(connexion, COMMUNES + [variante])
-                      print(f"::notice::{variante} rejouee sans erreur")
+                      appliquer(connexion, sequence)
+                      print(f"::notice::{variante} + {len(POSTERIEURES)} migration(s) posterieure(s) appliquee(s)")
+                      appliquer(connexion, sequence)
+                      print(f"::notice::{variante} + posterieures rejouees sans erreur")
                   except Exception as erreur:
                       print(f"::error::{variante} : {type(erreur).__name__} {erreur}")
                       sys.exit(1)

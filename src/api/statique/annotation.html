@@ -4,12 +4,25 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Annotation à l'aveugle</title>
+<meta name="description" content="Juger la pertinence des offres sans connaître le système qui les a proposées.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231552e0'/%3E%3Cpath d='M13 20a7 7 0 1 1 4.9-2.05M22 22l-3.6-3.6' stroke='%23fff' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+  try {
+    var t = localStorage.getItem("theme");
+    if (t === "clair" || t === "sombre") document.documentElement.setAttribute("data-theme", t);
+  } catch (e) {}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#fafbfd; --surface:#fff; --surface-2:#f5f7fb;
     --border:#e4e9f2; --border-fort:#cfd8e6;
     --texte:#0a0e1a; --texte-doux:#4b5566; --texte-pale:#727d90;
     --bleu:#1552e0; --bleu-clair:#eef3ff; --bleu-bord:#c9dbff;
+    --violet:#7c5cff;
     --vert:#0d6f46; --vert-clair:#ecfaf3; --vert-bord:#a8dcc2;
     --rouge:#b42318; --rouge-clair:#fef3f2; --rouge-bord:#f5c9c4;
     --ambre:#a8560a; --ambre-clair:#fff7ee; --ambre-bord:#f2e0c6;
@@ -18,30 +31,83 @@
     --ombre:0 1px 2px rgba(10,14,26,.04),0 2px 8px -2px rgba(10,14,26,.06);
     --ombre-forte:0 18px 44px -20px rgba(10,14,26,.3);
     --r:14px;
+    color-scheme:light;
   }
   @media (prefers-color-scheme: dark){
-    :root{
+    :root:not([data-theme="clair"]){
       --bg:#070a11; --surface:#0e131d; --surface-2:#141a26;
       --border:#1b2230; --border-fort:#2b3343;
       --texte:#f1f4fa; --texte-doux:#9aa4b6; --texte-pale:#6d7686;
       --bleu:#5b9dff; --bleu-clair:#101d33; --bleu-bord:#254069;
+      --violet:#a996ff;
       --vert:#4ade80; --vert-clair:#0c1f15; --vert-bord:#1d3d2b;
       --rouge:#ff8a80; --rouge-clair:#22110f; --rouge-bord:#4a201c;
       --ambre:#f0b45f; --ambre-clair:#191307; --ambre-bord:#3c2f17;
       --ombre-forte:0 18px 44px -20px rgba(0,0,0,.8);
+      color-scheme:dark;
     }
+  }
+  :root[data-theme="sombre"]{
+    --bg:#070a11; --surface:#0e131d; --surface-2:#141a26;
+    --border:#1b2230; --border-fort:#2b3343;
+    --texte:#f1f4fa; --texte-doux:#9aa4b6; --texte-pale:#6d7686;
+    --bleu:#5b9dff; --bleu-clair:#101d33; --bleu-bord:#254069;
+    --violet:#a996ff;
+    --vert:#4ade80; --vert-clair:#0c1f15; --vert-bord:#1d3d2b;
+    --rouge:#ff8a80; --rouge-clair:#22110f; --rouge-bord:#4a201c;
+    --ambre:#f0b45f; --ambre-clair:#191307; --ambre-bord:#3c2f17;
+    --ombre-forte:0 18px 44px -20px rgba(0,0,0,.8);
+    color-scheme:dark;
   }
   *{box-sizing:border-box;}
   body{
     margin:0;background:var(--bg);color:var(--texte);
     font-family:var(--sans);line-height:1.55;-webkit-font-smoothing:antialiased;
+    transition:background-color .2s ease, color .2s ease;
   }
-  .cadre{max-width:760px;margin:0 auto;padding:0 22px;}
+  .cadre{max-width:760px;margin:0 auto;padding:0 22px;position:relative;}
 
-  header{padding:30px 0 20px;}
+  :focus-visible{outline:2px solid var(--bleu);outline-offset:2px;border-radius:6px;}
+
+  /* ── Halo de fond ──────────────────────────────────────────────────────── */
+  .halo{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;}
+  .halo::before,.halo::after{
+    content:"";position:absolute;border-radius:50%;filter:blur(60px);opacity:.35;
+  }
+  .halo::before{
+    width:520px;height:520px;top:-260px;left:50%;transform:translateX(-70%);
+    background:radial-gradient(circle,var(--bleu),transparent 70%);
+  }
+  .halo::after{
+    width:420px;height:420px;top:-200px;left:50%;transform:translateX(20%);
+    background:radial-gradient(circle,var(--violet),transparent 70%);
+  }
+  @media (prefers-color-scheme: dark){.halo::before,.halo::after{opacity:.16;}}
+  :root[data-theme="sombre"] .halo::before,:root[data-theme="sombre"] .halo::after{opacity:.16;}
+  @media (max-width:560px){.halo{display:none;}}
+
+  header{padding:34px 0 20px;}
   .barre-haut{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;}
   h1{margin:0 0 4px;font-size:23px;font-weight:800;letter-spacing:-.6px;}
   .sous-titre{margin:0;color:var(--texte-doux);font-size:13.5px;max-width:60ch;}
+
+  .actions-entete{display:flex;align-items:center;gap:8px;flex-shrink:0;}
+  .bouton-icone{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:34px;height:34px;border-radius:999px;border:1px solid var(--border-fort);
+    background:var(--surface);color:var(--texte-doux);cursor:pointer;
+    transition:all .18s;flex-shrink:0;
+  }
+  .bouton-icone:hover{border-color:var(--bleu);color:var(--bleu);transform:translateY(-1px);}
+  .bouton-icone svg{width:16px;height:16px;}
+  .bouton-icone .icone-sombre{display:none;}
+  :root[data-theme="sombre"] .bouton-icone .icone-claire{display:none;}
+  :root[data-theme="sombre"] .bouton-icone .icone-sombre{display:block;}
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="clair"]) .bouton-icone .icone-claire{display:none;}
+    :root:not([data-theme="clair"]) .bouton-icone .icone-sombre{display:block;}
+  }
+
   .retour{
     display:inline-flex;align-items:center;gap:7px;flex-shrink:0;
     padding:8px 14px;border:1px solid var(--border-fort);border-radius:999px;
@@ -67,14 +133,22 @@
     transition:border-color .18s, box-shadow .18s;
   }
   input[type=text]:focus{outline:none;border-color:var(--bleu);box-shadow:0 0 0 3.5px var(--bleu-clair);}
+  ::placeholder{font-style:italic;opacity:.85;}
   button.principal{
-    padding:0 22px;background:var(--texte);color:var(--bg);border:none;border-radius:12px;
+    position:relative;padding:0 22px;background:var(--texte);color:var(--bg);border:none;border-radius:12px;
     font-size:14.5px;font-weight:650;font-family:inherit;cursor:pointer;
     transition:opacity .18s, transform .1s;white-space:nowrap;
   }
   button.principal:hover{opacity:.86;}
   button.principal:active{transform:scale(.98);}
-  button.principal:disabled{opacity:.45;cursor:not-allowed;}
+  button.principal:disabled{cursor:not-allowed;}
+  button.principal.chargement{color:transparent;opacity:.75;}
+  button.principal .spinner{
+    display:none;position:absolute;inset:0;margin:auto;width:16px;height:16px;
+    border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;
+  }
+  button.principal.chargement .spinner{display:block;animation:tourne .7s linear infinite;}
+  @keyframes tourne{to{transform:rotate(360deg);}}
 
   .reprises{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}
   .reprise{
@@ -148,6 +222,7 @@
     margin-top:16px;font-size:12.5px;
   }
   .navigation button{
+    display:inline-flex;align-items:center;gap:7px;
     padding:7px 13px;border-radius:9px;border:1px solid var(--border);
     background:var(--surface);color:var(--texte-doux);
     font-size:12.5px;font-family:inherit;cursor:pointer;transition:all .16s;
@@ -193,6 +268,7 @@
 </style>
 </head>
 <body>
+<div class="halo" aria-hidden="true"></div>
 <div class="cadre">
 
   <header>
@@ -204,12 +280,23 @@
           C'est ce jeu de jugements qui servira de référence à toutes les mesures.
         </p>
       </div>
-      <a class="retour" href="/">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
-          <path d="M19 12H5M12 19l-7-7 7-7"/>
-        </svg>
-        Recherche
-      </a>
+      <div class="actions-entete">
+        <button type="button" class="bouton-icone" id="bascule-theme" aria-label="Changer de thème" title="Changer de thème">
+          <svg class="icone-claire" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke-linecap="round"/>
+          </svg>
+          <svg class="icone-sombre" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+            <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>
+          </svg>
+        </button>
+        <a class="retour" href="/">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+            <path d="M19 12H5M12 19l-7-7 7-7"/>
+          </svg>
+          Recherche
+        </a>
+      </div>
     </div>
 
     <div class="avis">
@@ -228,11 +315,14 @@
   <div class="recherche">
     <input type="text" id="requete" placeholder="Requête à annoter — ex. analyse de données"
            autocomplete="off" spellcheck="false">
-    <button class="principal" id="charger">Charger le lot</button>
+    <button class="principal" id="charger">
+      <span class="spinner" aria-hidden="true"></span>
+      <span>Charger le lot</span>
+    </button>
   </div>
   <div class="reprises" id="reprises"></div>
 
-  <div id="sortie"></div>
+  <div id="sortie" aria-live="polite"></div>
 
   <footer>
     Un jugement se corrige : revenir en arrière remplace le précédent.
@@ -260,6 +350,18 @@
     return d.innerHTML;
   }
 
+  /* ── Thème ───────────────────────────────────────────────────────────── */
+
+  function basculerTheme(){
+    const systemeSombre = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const actuel = document.documentElement.getAttribute("data-theme")
+      || (systemeSombre ? "sombre" : "clair");
+    const suivant = actuel === "sombre" ? "clair" : "sombre";
+    document.documentElement.setAttribute("data-theme", suivant);
+    try { localStorage.setItem("theme", suivant); } catch (e) {}
+  }
+  $("bascule-theme").addEventListener("click", basculerTheme);
+
   function erreur(titre, detail){
     sortie.innerHTML = `<div class="erreur"><b>${echapper(titre)}</b>${echapper(detail)}</div>`;
   }
@@ -280,6 +382,7 @@
     requete = q;
     $("requete").value = q;
     $("charger").disabled = true;
+    $("charger").classList.add("chargement");
     sortie.innerHTML = '<div class="vide">Constitution du lot…</div>';
 
     try {
@@ -301,6 +404,7 @@
       erreur("Impossible de charger le lot", e.message);
     } finally {
       $("charger").disabled = false;
+      $("charger").classList.remove("chargement");
     }
   }
 
@@ -351,8 +455,12 @@
           : ""}
 
         <div class="navigation">
-          <button id="precedent" ${index === 0 ? "disabled" : ""}>← Précédente</button>
-          <button id="suivant" ${index >= lot.length - 1 ? "disabled" : ""}>Suivante →</button>
+          <button id="precedent" ${index === 0 ? "disabled" : ""}>
+            Précédente <span class="touche">←</span>
+          </button>
+          <button id="suivant" ${index >= lot.length - 1 ? "disabled" : ""}>
+            Suivante <span class="touche">→</span>
+          </button>
         </div>
       </div>`;
 
@@ -378,7 +486,7 @@
           <div><b>${jugees - pertinentes}</b><span>écartées</span></div>
           <div><b>${restantes}</b><span>en attente</span></div>
         </div>
-        <div><button class="principal" id="revoir">Revoir le lot</button></div>
+        <div><button class="principal" id="revoir"><span>Revoir le lot</span></button></div>
       </div>`;
     $("revoir").addEventListener("click", () => { index = 0; afficher(); });
     chargerReprises();

@@ -225,6 +225,36 @@ def test_conversion_intitule_manquant_a_un_repli():
     assert offre.intitule == "sans intitule"
 
 
+def test_conversion_url_absente_donne_none():
+    """Ni contact.urlPostulation ni origineOffre.urlOrigine : pas de lien invente."""
+    offre = depuis_reponse_api({"id": "X", "intitule": "T"})
+    assert offre.url is None
+
+
+def test_conversion_url_privilegie_la_postulation_directe():
+    offre = depuis_reponse_api(
+        {
+            "id": "X",
+            "intitule": "T",
+            "contact": {"urlPostulation": "https://employeur.example/postuler"},
+            "origineOffre": {"urlOrigine": "https://candidat.francetravail.fr/offres/X"},
+        }
+    )
+    assert offre.url == "https://employeur.example/postuler"
+
+
+def test_conversion_url_repli_sur_l_origine():
+    """Le cas le plus frequent : pas de portail employeur, mais la fiche existe."""
+    offre = depuis_reponse_api(
+        {
+            "id": "X",
+            "intitule": "T",
+            "origineOffre": {"urlOrigine": "https://candidat.francetravail.fr/offres/X"},
+        }
+    )
+    assert offre.url == "https://candidat.francetravail.fr/offres/X"
+
+
 # ── Déduplication ────────────────────────────────────────────────────────────
 
 

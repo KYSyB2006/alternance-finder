@@ -67,6 +67,19 @@ n'apporterait aucune compétence nouvelle et consommerait une semaine.
 **Sources multiples.** Une seule API en v1. Ajouter LinkedIn ou Indeed pose des questions de
 conditions d'utilisation et n'améliore pas la démonstration.
 
+> **Décision révisée en cours de projet.** La restriction à une seule source visait
+> spécifiquement LinkedIn et Indeed, dont les conditions d'utilisation interdisent l'accès
+> automatisé — l'API Publisher d'Indeed a d'ailleurs fermé aux nouveaux comptes en 2022 et a été
+> retirée en 2024, ce qui confirme le diagnostic a posteriori. Elle ne s'appliquait pas à toutes
+> les plateformes : après examen, **La Bonne Alternance** (API de l'État, gratuite, à usage non
+> lucratif — condition que ce projet remplit) et **Adzuna** (agrégateur, palier gratuit
+> ~1000 appels/mois) exposent des API publiques en libre-service, sans les mêmes restrictions.
+> Périmètre retenu : France Travail + La Bonne Alternance + Adzuna. Ce document conserve la
+> décision d'origine — la corriger rétroactivement effacerait le fait qu'elle a changé, et
+> pourquoi. Voir `db/migrations/004_source_multiple.sql` pour l'invariant qui en découle : une
+> même offre republiée sur plusieurs plateformes reste dédupliquée sans rien y ajouter, la colonne
+> `source` n'enregistrant que la plateforme où l'offre a été vue en premier.
+
 **Agent à politique apprise (bandit).** Reporté après la v1 — voir §8. La politique de règles
 constitue la référence contre laquelle il sera comparé.
 

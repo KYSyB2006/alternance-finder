@@ -325,18 +325,27 @@ def construire(supplement: int = 0) -> list[dict]:
     brutes = []
     toutes = OFFRES + (generer(supplement) if supplement > 0 else [])
     for i, (intitule, description, lieu, rome, contrat, entreprise) in enumerate(toutes):
-        brutes.append(
-            {
-                "id": f"DEMO{i:03d}",
-                "intitule": intitule,
-                "description": f"<p>{description}</p>" if description else None,
-                "dateCreation": f"2026-07-{(i % 28) + 1:02d}T09:00:00.000Z",
-                "romeCode": rome,
-                "typeContrat": contrat,
-                "entreprise": {"nom": entreprise},
-                "lieuTravail": {"libelle": lieu, "codePostal": lieu.split(" - ")[0] + "000"},
-            }
-        )
+        brute = {
+            "id": f"DEMO{i:03d}",
+            "intitule": intitule,
+            "description": f"<p>{description}</p>" if description else None,
+            "dateCreation": f"2026-07-{(i % 28) + 1:02d}T09:00:00.000Z",
+            "romeCode": rome,
+            "typeContrat": contrat,
+            "entreprise": {"nom": entreprise},
+            "lieuTravail": {"libelle": lieu, "codePostal": lieu.split(" - ")[0] + "000"},
+        }
+        # Un quart des offres reste sans URL, deliberement : sur un corpus reel
+        # (verifie le 2026-08-01, voir depuis_reponse_api) environ un quart des
+        # offres n'a ni urlPostulation ni urlOrigine, et le bouton « Postuler »
+        # doit s'absenter dans ce cas plutot que d'inventer un lien. Un corpus
+        # de demo ou tout le monde a une URL masquerait ce chemin et laisserait
+        # croire, a tort, que le bouton est toujours pose sur du vrai. `i % 4`
+        # est deterministe : une meme position produit toujours le meme etat,
+        # sans dependre d'une graine separee de `generer()`.
+        if i % 4 != 3:
+            brute["origineOffre"] = {"urlOrigine": f"https://example.com/offre/DEMO{i:03d}"}
+        brutes.append(brute)
     return brutes
 
 

@@ -81,6 +81,7 @@ class ResultatSortie(BaseModel):
     commune: str | None = None
     score: float = Field(..., ge=0.0, le=1.0)
     rang: int
+    url: str | None = None
 
 
 class ReponseRecherche(BaseModel):

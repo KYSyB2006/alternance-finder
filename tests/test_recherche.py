@@ -107,7 +107,7 @@ def test_resultat_sans_commune():
 
 
 def test_mots_cles_utilise_le_francais():
-    connexion = FausseConnexion(resultats=[[(1, "Data Analyst", "Acme", "Belfort", 0.8)]])
+    connexion = FausseConnexion(resultats=[[(1, "Data Analyst", "Acme", "Belfort", None, 0.8)]])
     MoteurRecherche(connexion).recherche_mots_cles("data analyst")
 
     sql, params = connexion.journal[0]
@@ -116,14 +116,22 @@ def test_mots_cles_utilise_le_francais():
     assert params[0] == "data analyst"
 
 
+def test_mots_cles_expose_l_url_de_candidature():
+    connexion = FausseConnexion(
+        resultats=[[(1, "Data Analyst", "Acme", "Belfort", "https://x.example/postuler", 0.8)]]
+    )
+    resultats = MoteurRecherche(connexion).recherche_mots_cles("data analyst")
+    assert resultats[0].url == "https://x.example/postuler"
+
+
 def test_mots_cles_normalise_les_scores():
     """ts_rank n'est pas borné : on ramène au meilleur du lot."""
     connexion = FausseConnexion(
         resultats=[
             [
-                (1, "A", None, None, 0.8),
-                (2, "B", None, None, 0.4),
-                (3, "C", None, None, 0.2),
+                (1, "A", None, None, None, 0.8),
+                (2, "B", None, None, None, 0.4),
+                (3, "C", None, None, None, 0.2),
             ]
         ]
     )
@@ -139,8 +147,8 @@ def test_mots_cles_numerote_les_rangs_a_partir_de_1():
     connexion = FausseConnexion(
         resultats=[
             [
-                (1, "A", None, None, 0.9),
-                (2, "B", None, None, 0.5),
+                (1, "A", None, None, None, 0.9),
+                (2, "B", None, None, None, 0.5),
             ]
         ]
     )
@@ -154,7 +162,7 @@ def test_mots_cles_aucun_resultat():
 
 
 def test_mots_cles_scores_tous_nuls_ne_divise_pas_par_zero():
-    connexion = FausseConnexion(resultats=[[(1, "A", None, None, 0.0)]])
+    connexion = FausseConnexion(resultats=[[(1, "A", None, None, None, 0.0)]])
     resultats = MoteurRecherche(connexion).recherche_mots_cles("x")
     assert resultats[0].score == 0.0
 
@@ -180,7 +188,7 @@ def test_semantique_sans_encodeur_leve_une_erreur_claire():
 
 
 def test_semantique_emet_l_operateur_cosinus():
-    connexion = FausseConnexion(resultats=[[(1, "A", None, None, 0.1)]])
+    connexion = FausseConnexion(resultats=[[(1, "A", None, None, None, 0.1)]])
     MoteurRecherche(connexion, EncodeurDeterministe(8), dialecte=PGVECTOR).recherche_semantique(
         "data"
     )
@@ -191,14 +199,24 @@ def test_semantique_emet_l_operateur_cosinus():
     assert params[0].startswith("[") and params[0].endswith("]")
 
 
+def test_semantique_expose_l_url_de_candidature():
+    connexion = FausseConnexion(
+        resultats=[[(1, "A", None, None, "https://x.example/postuler", 0.1)]]
+    )
+    resultats = MoteurRecherche(
+        connexion, EncodeurDeterministe(8), dialecte=PGVECTOR
+    ).recherche_semantique("data")
+    assert resultats[0].url == "https://x.example/postuler"
+
+
 def test_semantique_convertit_distance_en_similarite():
     """Distance 0 -> score 1 ; distance 1 -> score 0."""
     connexion = FausseConnexion(
         resultats=[
             [
-                (1, "A", None, None, 0.0),
-                (2, "B", None, None, 0.25),
-                (3, "C", None, None, 1.0),
+                (1, "A", None, None, None, 0.0),
+                (2, "B", None, None, None, 0.25),
+                (3, "C", None, None, None, 1.0),
             ]
         ]
     )
@@ -220,7 +238,7 @@ def test_semantique_convertit_distance_en_similarite():
 
 def test_semantique_score_jamais_negatif():
     """La distance cosinus monte à 2 pour des vecteurs opposés."""
-    connexion = FausseConnexion(resultats=[[(1, "A", None, None, 1.8)]])
+    connexion = FausseConnexion(resultats=[[(1, "A", None, None, None, 1.8)]])
     resultats = MoteurRecherche(
         connexion,
         EncodeurDeterministe(8),
@@ -269,8 +287,8 @@ def test_semantique_encode_la_requete_pas_le_corpus():
 def test_comparer_renvoie_les_deux_systemes():
     connexion = FausseConnexion(
         resultats=[
-            [(1, "A", None, None, 0.9)],
-            [(2, "B", None, None, 0.1)],
+            [(1, "A", None, None, None, 0.9)],
+            [(2, "B", None, None, None, 0.1)],
         ]
     )
 
@@ -284,7 +302,7 @@ def test_comparer_renvoie_les_deux_systemes():
 
 
 def test_comparer_sans_encodeur_ne_donne_que_la_reference():
-    connexion = FausseConnexion(resultats=[[(1, "A", None, None, 0.9)]])
+    connexion = FausseConnexion(resultats=[[(1, "A", None, None, None, 0.9)]])
     systemes = MoteurRecherche(connexion).comparer("data")
     assert set(systemes) == {"S0"}
 
@@ -299,7 +317,7 @@ def test_semantique_repli_tableau_emet_un_produit_scalaire():
     l'etait jusqu'a ce que le dialecte soit introduit, et la migration 003b
     proposait un repli que le moteur ne savait pas exploiter.
     """
-    connexion = FausseConnexion(resultats=[[(1, "A", None, None, 0.2)]])
+    connexion = FausseConnexion(resultats=[[(1, "A", None, None, None, 0.2)]])
     MoteurRecherche(connexion, EncodeurDeterministe(8), dialecte=TABLEAU).recherche_semantique(
         "data"
     )
@@ -319,8 +337,8 @@ def test_les_deux_dialectes_produisent_la_meme_forme_de_resultat():
         connexion = FausseConnexion(
             resultats=[
                 [
-                    (1, "Data Analyst", "Acme", "Belfort", 0.0),
-                    (2, "Autre", None, None, 0.5),
+                    (1, "Data Analyst", "Acme", "Belfort", None, 0.0),
+                    (2, "Autre", None, None, None, 0.5),
                 ]
             ]
         )
@@ -357,9 +375,10 @@ def test_hybride_fonctionne_dans_les_deux_dialectes():
                         "Acme",
                         "90 - BELFORT",
                         "Apprentissage, Bac+3",
+                        "https://x.example/postuler",
                         0.1,
                     ),
-                    (2, "Data Engineer", "Globex", "75 - PARIS", "CDI, Bac+5", 0.2),
+                    (2, "Data Engineer", "Globex", "75 - PARIS", "CDI, Bac+5", None, 0.2),
                 ]
             ]
         )
@@ -368,6 +387,7 @@ def test_hybride_fonctionne_dans_les_deux_dialectes():
         ).recherche_hybride("data", Contraintes(alternance_uniquement=True), k=5)
         assert len(resultats) == 1
         assert resultats[0].offre_id == 1
+        assert resultats[0].url == "https://x.example/postuler"
 
 
 # ── Conversion distance -> score ─────────────────────────────────────────────
@@ -433,9 +453,9 @@ def test_les_resultats_sans_rapport_sont_ecartes():
     connexion = FausseConnexion(
         resultats=[
             [
-                (1, "Data Analyst", None, None, 0.2),  # score 0.80
-                (2, "Boulanger", None, None, 0.97),  # score 0.03
-                (3, "Plombier", None, None, 1.0),  # score 0.00
+                (1, "Data Analyst", None, None, None, 0.2),  # score 0.80
+                (2, "Boulanger", None, None, None, 0.97),  # score 0.03
+                (3, "Plombier", None, None, None, 1.0),  # score 0.00
             ]
         ]
     )
@@ -452,9 +472,9 @@ def test_les_rangs_sont_renumerotes():
     connexion = FausseConnexion(
         resultats=[
             [
-                (1, "A", None, None, 0.1),
-                (2, "Bruit", None, None, 0.99),
-                (3, "B", None, None, 0.3),
+                (1, "A", None, None, None, 0.1),
+                (2, "Bruit", None, None, None, 0.99),
+                (3, "B", None, None, None, 0.3),
             ]
         ]
     )
@@ -474,7 +494,7 @@ def test_plancher_relatif_s_adapte_a_l_echelle():
     Le plancher absolu seul l'aurait laisse passer.
     """
     connexion = FausseConnexion(
-        resultats=[[(1, "A", None, None, 0.2), (2, "Faible", None, None, 0.92)]]
+        resultats=[[(1, "A", None, None, None, 0.2), (2, "Faible", None, None, None, 0.92)]]
     )
 
     resultats = MoteurRecherche(
@@ -492,7 +512,7 @@ def test_plancher_absolu_agit_quand_tout_est_mauvais():
     avec la requete.
     """
     connexion = FausseConnexion(
-        resultats=[[(1, "Bruit", None, None, 0.97), (2, "Bruit2", None, None, 0.98)]]
+        resultats=[[(1, "Bruit", None, None, None, 0.97), (2, "Bruit2", None, None, None, 0.98)]]
     )
 
     resultats = MoteurRecherche(
@@ -509,8 +529,8 @@ def test_le_plancher_s_applique_aussi_a_s2():
     connexion = FausseConnexion(
         resultats=[
             [
-                (1, "Alternance Data Analyst", None, "90 - BELFORT", None, 0.2),
-                (2, "Alternance Boulanger", None, "90 - BELFORT", None, 0.98),
+                (1, "Alternance Data Analyst", None, "90 - BELFORT", None, None, 0.2),
+                (2, "Alternance Boulanger", None, "90 - BELFORT", None, None, 0.98),
             ]
         ]
     )
@@ -524,7 +544,9 @@ def test_le_plancher_s_applique_aussi_a_s2():
 
 def test_planchers_desactivables():
     """Permet de mesurer ce que le plancher change, plutot que de le supposer."""
-    connexion = FausseConnexion(resultats=[[(1, "A", None, None, 0.5), (2, "B", None, None, 1.0)]])
+    connexion = FausseConnexion(
+        resultats=[[(1, "A", None, None, None, 0.5), (2, "B", None, None, None, 1.0)]]
+    )
 
     resultats = MoteurRecherche(
         connexion,

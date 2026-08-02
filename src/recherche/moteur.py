@@ -115,6 +115,10 @@ class Resultat:
     commune: str | None
     score: float
     rang: int
+    # Dernier champ, avec defaut : les appels positionnels existants
+    # (`Resultat(1, "x", None, None, 0.5, 1)`, tests compris) restent valides
+    # sans devoir tous passer url explicitement.
+    url: str | None = None
 
     def __str__(self) -> str:
         lieu = f" — {self.commune}" if self.commune else ""
@@ -170,7 +174,7 @@ class MoteurRecherche:
 
         with self.connexion.cursor() as curseur:
             curseur.execute(
-                "SELECT id, intitule, entreprise, commune, "
+                "SELECT id, intitule, entreprise, commune, url, "
                 "       ts_rank(recherche_tsv, plainto_tsquery('french', %s)) AS rang "
                 "FROM offre "
                 "WHERE recherche_tsv @@ plainto_tsquery('french', %s) "
@@ -182,7 +186,8 @@ class MoteurRecherche:
 
         # ts_rank n'est pas borne ; on ramene a [0,1] par rapport au meilleur
         # score du lot, pour rester comparable a la similarite cosinus.
-        meilleur = max((ligne[4] for ligne in lignes), default=0.0) or 1.0
+        # Index 5 (et non 4) depuis l'ajout de url en avant-derniere colonne.
+        meilleur = max((ligne[5] for ligne in lignes), default=0.0) or 1.0
         return [
             Resultat(
                 int(i),
@@ -191,8 +196,9 @@ class MoteurRecherche:
                 commune,
                 score=float(rang) / float(meilleur),
                 rang=position,
+                url=url,
             )
-            for position, (i, intitule, entreprise, commune, rang) in enumerate(lignes, 1)
+            for position, (i, intitule, entreprise, commune, url, rang) in enumerate(lignes, 1)
         ]
 
     # ── S1 : recherche sémantique ────────────────────────────────────────────
@@ -216,7 +222,7 @@ class MoteurRecherche:
 
         with self.connexion.cursor() as curseur:
             curseur.execute(
-                dialecte.sql_recherche("id, intitule, entreprise, commune"),
+                dialecte.sql_recherche("id, intitule, entreprise, commune, url"),
                 dialecte.parametres_recherche(vecteur, k),
             )
             lignes = curseur.fetchall()
@@ -231,8 +237,9 @@ class MoteurRecherche:
                 commune,
                 score=score_depuis_distance(distance),
                 rang=position,
+                url=url,
             )
-            for position, (i, intitule, entreprise, commune, distance) in enumerate(lignes, 1)
+            for position, (i, intitule, entreprise, commune, url, distance) in enumerate(lignes, 1)
         ]
         # Meme plancher qu'en S2, pour que les deux systemes restent
         # comparables : un ecart de pertinence entre eux doit venir de leur
@@ -265,7 +272,7 @@ class MoteurRecherche:
         candidats = self._candidats_semantiques(requete, k * facteur)
 
         retenus: list[Resultat] = []
-        for offre_id, intitule, entreprise, commune, description, distance in candidats:
+        for offre_id, intitule, entreprise, commune, description, url, distance in candidats:
             criteres = extraire_criteres(intitule, description, commune)
             if not satisfait(criteres, contraintes):
                 continue
@@ -277,6 +284,7 @@ class MoteurRecherche:
                     commune=commune,
                     score=score_depuis_distance(distance),
                     rang=len(retenus) + 1,
+                    url=url,
                 )
             )
             if len(retenus) >= k:
@@ -302,7 +310,7 @@ class MoteurRecherche:
         dialecte = self.dialecte
         with self.connexion.cursor() as curseur:
             curseur.execute(
-                dialecte.sql_recherche("id, intitule, entreprise, commune, description"),
+                dialecte.sql_recherche("id, intitule, entreprise, commune, description, url"),
                 dialecte.parametres_recherche(vecteur, limite),
             )
             return curseur.fetchall()

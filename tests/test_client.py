@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from collecte.client import (  # noqa: E402
     CacheReponses,
     ClientFranceTravail,
+    EchecAuthentification,
     QuotaDepasse,
     Requete,
 )
@@ -31,6 +32,10 @@ class FausseReponse:
 
     def json(self):
         return self._charge
+
+    @property
+    def text(self):
+        return json.dumps(self._charge, ensure_ascii=False)
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -139,6 +144,25 @@ def test_jeton_conserve_si_encore_large(cache):
 
     assert client._jeton_valide() == "encore-bon"
     assert session.appels_post == []
+
+
+def test_jeton_400_leve_echec_authentification_avec_le_corps(cache):
+    """Un 400 sur l'endpoint de jeton doit exposer le corps de la reponse.
+
+    `raise_for_status()` seul ne donne que le code HTTP ; le corps est ce qui
+    distingue un identifiant errone (`invalid_client`) d'un scope non
+    souscrit (`invalid_scope`) — la seule maniere de savoir laquelle des deux
+    causes est en jeu sans deviner.
+    """
+    session = FausseSession(
+        reponses_post=[
+            FausseReponse(400, {"error": "invalid_scope", "error_description": "scope inconnu"})
+        ]
+    )
+    client = ClientFranceTravail("id", "secret", cache=cache, session=session)
+
+    with pytest.raises(EchecAuthentification, match="invalid_scope"):
+        client._jeton_valide()
 
 
 # ── Quotas et erreurs ────────────────────────────────────────────────────────

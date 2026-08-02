@@ -74,6 +74,16 @@ class QuotaDepasse(RuntimeError):
     """Levée quand l'API refuse durablement de répondre (429 répétés)."""
 
 
+class EchecAuthentification(RuntimeError):
+    """Levée quand l'obtention du jeton échoue.
+
+    `reponse.raise_for_status()` seul ne donne que « 400 Client Error : Bad
+    Request » — sans le corps, qui est justement ce qui distingue un
+    identifiant erroné (`invalid_client`) d'un scope non souscrit sur le
+    portail (`invalid_scope`), deux causes qui produisent le même code HTTP.
+    """
+
+
 class CacheReponses:
     """Écrit et relit les réponses brutes de l'API.
 
@@ -166,7 +176,12 @@ class ClientFranceTravail:
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             timeout=30,
         )
-        reponse.raise_for_status()
+        if reponse.status_code >= 400:
+            corps = getattr(reponse, "text", "") or ""
+            raise EchecAuthentification(
+                f"echec authentification aupres de France Travail "
+                f"(HTTP {reponse.status_code}) : {corps[:500]}"
+            )
         charge = reponse.json()
         self._jeton = charge["access_token"]
         self._expire_le = maintenant + timedelta(seconds=int(charge.get("expires_in", 1500)))
