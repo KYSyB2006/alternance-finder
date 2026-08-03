@@ -421,3 +421,13 @@ def test_page_annotation_ne_divulgue_aucun_systeme():
     )
     for marqueur in ("S0", "S1", "S2"):
         assert marqueur not in page
+
+
+def test_page_annotation_affiche_la_progression_vers_200():
+    """Compteur alimente par /annotation/avancement (corps.total), pas une valeur figee."""
+    page = (Path(service.__file__).parent / "statique" / "annotation.html").read_text(
+        encoding="utf-8"
+    )
+    assert "progression-globale" in page
+    assert "200 couples annot" in page
+    assert "corps.total" in page

@@ -90,6 +90,8 @@
   .barre-haut{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;}
   h1{margin:0 0 4px;font-size:23px;font-weight:800;letter-spacing:-.6px;}
   .sous-titre{margin:0;color:var(--texte-doux);font-size:13.5px;max-width:60ch;}
+  .progression-globale{margin:8px 0 0;font-size:12.5px;color:var(--texte-pale);}
+  .progression-globale b{font-family:var(--mono);color:var(--texte-doux);}
 
   .actions-entete{display:flex;align-items:center;gap:8px;flex-shrink:0;}
   .bouton-icone{
@@ -279,6 +281,7 @@
           Juger la pertinence des offres sans savoir quel système les a proposées.
           C'est ce jeu de jugements qui servira de référence à toutes les mesures.
         </p>
+        <p class="progression-globale" id="progression-globale"></p>
       </div>
       <div class="actions-entete">
         <button type="button" class="bouton-icone" id="bascule-theme" aria-label="Changer de thème" title="Changer de thème">
@@ -531,6 +534,8 @@
         `<button class="reprise" type="button" data-q="${echapper(x.requete)}">
            ${echapper(x.requete)} <span class="compte">${x.jugees}</span>
          </button>`).join("");
+      $("progression-globale").innerHTML =
+        `<b>${corps.total || 0}</b> / 200 couples annotés`;
     } catch { /* l'absence d'historique n'empeche pas d'annoter */ }
   }
 
