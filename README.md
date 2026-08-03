@@ -385,6 +385,24 @@ python scripts/veiller.py --historique           # ce qu'il a appris
 Sans `--lancer`, rien n'est appelé : un quota dépensé ne se récupère pas, mieux vaut voir ce que
 l'agent compte faire avant qu'il ne le fasse.
 
+### Ordonnancement
+
+`--log-fichier chemin` écrit aussi la sortie dans ce fichier, en plus de la console : sans ça,
+une tâche planifiée qui ne conserve pas la sortie console (Windows Task Scheduler, entre autres)
+perd tout en silence.
+
+```bash
+python scripts/veiller.py --budget 5 --lancer --log-fichier logs/veille.log
+```
+
+Sous Windows, `scripts/enregistrer_veille.ps1` prépare une tâche planifiée quotidienne (action,
+déclencheur, dossier de travail, chemin du venv, journal dans `logs/veille.log`) — l'exécuter est
+une action volontaire, à faire une fois sur le poste où la veille doit tourner :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\enregistrer_veille.ps1
+```
+
 Trois règles, et la raison de chacune :
 
 | Règle | Pourquoi |

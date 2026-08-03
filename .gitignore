@@ -18,6 +18,10 @@ data/cache/*.json
 .coverage
 htmlcov/
 
+# Journal de la tache planifiee (scripts/enregistrer_veille.ps1) : local au
+# poste, jamais du contenu a versionner.
+logs/
+
 # Rapport d'evaluation : genere, jamais versionne tant qu'il n'est pas reel.
 #
 # `scripts/evaluer.py --rapport` le produit a partir des annotations presentes

@@ -42,6 +42,29 @@ from config import charger_env, parametres_pg  # noqa: E402
 
 GRAS, ATTENUE, JAUNE, VERT, FIN = "\033[1m", "\033[2m", "\033[93m", "\033[92m", "\033[0m"
 
+
+class Tee:
+    """Ecrit simultanement sur un flux et un fichier.
+
+    Une tache planifiee (Windows Task Scheduler, cron) ne conserve pas
+    toujours la sortie console : sans capture explicite dans un fichier, un
+    cycle qui echoue en silence ne laisse aucune trace a inspecter le
+    lendemain.
+    """
+
+    def __init__(self, flux, fichier) -> None:
+        self._flux = flux
+        self._fichier = fichier
+
+    def write(self, texte: str) -> int:
+        self._fichier.write(texte)
+        return self._flux.write(texte)
+
+    def flush(self) -> None:
+        self._fichier.flush()
+        self._flux.flush()
+
+
 # Espace de requêtes, volontairement restreint. Ces codes ROME couvrent les
 # métiers data et informatique visés ; les élargir sans mesure diluerait le
 # budget sur des segments dont on ne sait rien.
@@ -102,8 +125,23 @@ def principal() -> int:
     )
     analyseur.add_argument("--historique", action="store_true", help="affiche ce qui a ete appris")
     analyseur.add_argument("--max", type=int, default=150, help="offres maximum par requete")
+    analyseur.add_argument("--log-fichier", type=Path, help="ecrit aussi la sortie dans ce fichier")
     arguments = analyseur.parse_args()
 
+    if not arguments.log_fichier:
+        return _executer(arguments)
+
+    arguments.log_fichier.parent.mkdir(parents=True, exist_ok=True)
+    flux_origine = sys.stdout
+    with open(arguments.log_fichier, "a", encoding="utf-8") as fichier_log:
+        sys.stdout = Tee(flux_origine, fichier_log)
+        try:
+            return _executer(arguments)
+        finally:
+            sys.stdout = flux_origine
+
+
+def _executer(arguments: argparse.Namespace) -> int:
     charger_env(RACINE / ".env")
 
     try:
