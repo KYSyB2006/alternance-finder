@@ -13,6 +13,20 @@ chiffrée face à une référence par mots-clés.
 > Voir [`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md) et
 > [`docs/PLANNING.md`](docs/PLANNING.md).
 
+<p align="center">
+  <img src="docs/images/recherche_comparaison_clair.jpg" width="49%" alt="Comparaison des trois systèmes, thème clair">
+  <img src="docs/images/recherche_comparaison_sombre.jpg" width="49%" alt="Comparaison des trois systèmes, thème sombre">
+</p>
+<p align="center">
+  <img src="docs/images/recherche_comparee.gif" width="70%" alt="Recherche comparée en action">
+</p>
+<p align="center">
+  <img src="docs/images/annotation.jpg" width="70%" alt="Annotation à l'aveugle">
+</p>
+
+> Captures prises sur le corpus de démonstration (`python scripts/demo.py`) : les entreprises et
+> offres qui y apparaissent (« Kappa Groupe », « Xi Analytics »...) sont fictives.
+
 ---
 
 ## Le problème
