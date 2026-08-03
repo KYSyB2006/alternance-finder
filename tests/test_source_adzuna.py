@@ -2,9 +2,10 @@
 
 Même stratégie que `test_client.py`. Les assertions portent sur la pagination
 par numéro de page dans l'URL (pas de paramètre `range` comme France Travail),
-l'authentification par `app_id`/`app_key` en paramètres de requête, l'absence
-de conversion `departement` → `where` (voir la note en tête du module), et la
-correspondance des champs de réponse tirée de l'exemple documenté.
+l'authentification par `app_id`/`app_key` en paramètres de requête, la
+conversion `departement` → `where` via `collecte.departements` (voir la note
+en tête du module), et la correspondance des champs de réponse tirée de
+l'exemple documenté.
 """
 
 import sys
@@ -96,14 +97,24 @@ def test_mots_cles_devient_what():
     assert params["what"] == "alternance data"
 
 
-def test_departement_nest_pas_transmis_comme_where():
-    """Un code de departement n'est pas un nom de lieu valide, voir la note de module."""
+def test_departement_converti_en_chef_lieu():
+    """Un code de departement est converti en chef-lieu avant d'etre transmis."""
     session = FausseSession(reponses_get=[FausseReponse(200, page([]))])
     source = SourceAdzuna("id", "cle", session=session)
 
     source.collecter("data", departement="90")
 
+    assert session.appels_get[0][1]["params"]["where"] == "Belfort"
+
+
+def test_departement_inconnu_ne_transmet_pas_where(caplog):
+    session = FausseSession(reponses_get=[FausseReponse(200, page([]))])
+    source = SourceAdzuna("id", "cle", session=session)
+
+    source.collecter("data", departement="999")
+
     assert "where" not in session.appels_get[0][1]["params"]
+    assert "999" in caplog.text
 
 
 def test_where_explicite_transmis():
@@ -111,6 +122,15 @@ def test_where_explicite_transmis():
     source = SourceAdzuna("id", "cle", session=session)
 
     source.collecter("data", where="Paris")
+
+    assert session.appels_get[0][1]["params"]["where"] == "Paris"
+
+
+def test_where_explicite_prime_sur_departement():
+    session = FausseSession(reponses_get=[FausseReponse(200, page([]))])
+    source = SourceAdzuna("id", "cle", session=session)
+
+    source.collecter("data", where="Paris", departement="90")
 
     assert session.appels_get[0][1]["params"]["where"] == "Paris"
 

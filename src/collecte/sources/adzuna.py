@@ -24,10 +24,16 @@ référentiel de métiers français. Le paramètre `code_rome` du protocole
 Le paramètre `where` d'Adzuna attend un nom de lieu ou un code postal, pas un
 numéro de département (« 90 », « 25 »...). Passer directement le
 `departement` de nos requêtes produirait un filtre géographique silencieusement
-faux plutôt qu'une erreur explicite — donc ce module ne le fait pas : seul le
-filtrage par mots-clés (`what`) est branché pour l'instant. Une conversion
-département → nom de lieu est un ajout possible, pas fait ici faute de table
-de correspondance vérifiée.
+faux plutôt qu'une erreur explicite.
+
+Révision : la table de correspondance vérifiée qui manquait ci-dessus existe
+maintenant (`collecte.departements`, sourcée du Code officiel géographique de
+l'INSEE — voir son en-tête pour la provenance exacte). `departement` est donc
+converti en son chef-lieu avant d'être passé à `where`, sauf si l'appelant
+fournit déjà un `where` explicite, qui prime. Un code de département inconnu
+ne fait pas échouer la collecte : `collecte.departements.chef_lieu` renvoie
+`None`, la recherche reste alors sans filtre géographique plutôt que d'utiliser
+une valeur fausse — un avertissement est journalisé pour que ça reste visible.
 """
 
 from __future__ import annotations
@@ -38,6 +44,7 @@ from typing import Any
 
 import requests
 
+from collecte.departements import chef_lieu
 from collecte.normalisation import Offre, _date_iso, _texte
 
 logger = logging.getLogger(__name__)
@@ -74,14 +81,24 @@ class SourceAdzuna:
         """Interroge `/jobs/{pays}/search/{page}`, avec pagination par page.
 
         `**options` accepte `where` (nom de lieu Adzuna) si l'appelant en
-        fournit un explicitement — voir la note de module sur pourquoi
-        `departement` n'y est pas converti automatiquement.
+        fournit un explicitement, et `departement` sinon — converti en
+        chef-lieu via `collecte.departements.chef_lieu`, voir la note de
+        module.
         """
         if not self.disponible:
             raise RuntimeError("SourceAdzuna indisponible : ADZUNA_APP_ID/ADZUNA_APP_KEY absents")
 
         recoltees: list[dict[str, Any]] = []
         page = 1
+
+        ou = options.get("where")
+        if not ou and options.get("departement"):
+            ou = chef_lieu(options["departement"])
+            if ou is None:
+                logger.warning(
+                    "Adzuna : departement %r inconnu, recherche sans filtre geographique",
+                    options["departement"],
+                )
 
         while len(recoltees) < maximum:
             taille = min(TAILLE_PAGE_MAX, maximum - len(recoltees))
@@ -93,8 +110,8 @@ class SourceAdzuna:
             }
             if mots_cles:
                 params["what"] = mots_cles
-            if options.get("where"):
-                params["where"] = options["where"]
+            if ou:
+                params["where"] = ou
 
             charge = self._appeler(page, params)
             if charge is None:
