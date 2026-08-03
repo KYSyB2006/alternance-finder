@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from collecte.sources.labonnealternance import (  # noqa: E402
     SourceLaBonneAlternance,
+    _commune_et_code_postal,
     depuis_reponse_lba,
 )
 
@@ -198,7 +199,8 @@ def test_depuis_reponse_lba_champs_de_base():
     assert o.entreprise == "Acme"
     assert o.code_rome == "M1805,M1806"
     assert o.type_contrat == "Apprentissage"
-    assert o.commune == "1 rue de Paris, 90000 Belfort"
+    assert o.commune == "Belfort"
+    assert o.code_postal == "90000"
     assert o.url == "https://example.org/postuler"
 
 
@@ -222,6 +224,57 @@ def test_depuis_reponse_lba_champs_absents_ne_font_pas_echouer():
     assert o.latitude is None
     assert o.longitude is None
     assert o.url is None
+
+
+# ── extraction ville / code postal depuis l'adresse ─────────────────────────
+#
+# `workplace.location.address` est l'adresse postale complete (confirme par
+# scripts/verifier_lba.py sur un compte reel) : ces cas couvrent le format
+# reellement observe ("<voie...> <cp> <VILLE>", sans virgule, en capitales)
+# et celui utilise par les fixtures ci-dessus (avec virgule).
+
+
+def test_commune_et_code_postal_sans_virgule():
+    """Format reellement observe sur un appel reel a l'API."""
+    commune, cp = _commune_et_code_postal("RUE DU CAPITAINE GEORGES 20130 CARGESE")
+    assert commune == "CARGESE"
+    assert cp == "20130"
+
+
+def test_commune_et_code_postal_avec_virgule():
+    commune, cp = _commune_et_code_postal("1 rue de Paris, 90000 Belfort")
+    assert commune == "Belfort"
+    assert cp == "90000"
+
+
+def test_commune_et_code_postal_sans_cp_detectable():
+    """Pas de code postal a cinq chiffres : on garde l'adresse entiere plutot
+    que de perdre l'information."""
+    commune, cp = _commune_et_code_postal("Quelque part en France")
+    assert commune == "Quelque part en France"
+    assert cp is None
+
+
+def test_commune_et_code_postal_adresse_absente():
+    assert _commune_et_code_postal(None) == (None, None)
+    assert _commune_et_code_postal("") == (None, None)
+
+
+def test_depuis_reponse_lba_adresse_reelle_sans_virgule():
+    """Reproduit la forme reelle de workplace observee via scripts/verifier_lba.py
+    (societe et coordonnees fictives, structure identique)."""
+    brut = offre_lba()
+    brut["workplace"]["location"] = {
+        "address": "RUE DU CAPITAINE GEORGES 20130 CARGESE",
+        "geopoint": {"type": "Point", "coordinates": [8.594612, 42.134488]},
+    }
+
+    o = depuis_reponse_lba(brut)
+
+    assert o.commune == "CARGESE"
+    assert o.code_postal == "20130"
+    assert o.longitude == pytest.approx(8.594612)
+    assert o.latitude == pytest.approx(42.134488)
 
 
 def test_collecter_respecte_le_maximum():

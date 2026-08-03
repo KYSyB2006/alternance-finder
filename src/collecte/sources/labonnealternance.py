@@ -15,15 +15,18 @@ viennent du dépôt source du SDK officiel `mission-apprentissage/api-apprentiss
   `contract`, `publication`, `apply`) : section « Détail des données » de la
   page publique ci-dessus.
 
-Ce que ceci ne couvre pas : aucun compte n'a été créé pour ce chantier, donc
-aucun exemple de réponse JSON réelle n'a été observé. La correspondance des
-champs imbriqués dans `depuis_reponse_lba` est la meilleure lecture de la
-documentation officielle disponible, mais reste **une hypothèse jusqu'au
-premier appel réel** — en particulier `workplace.location.address` (adresse
-complète ou commune seule ? la documentation ne distingue pas) et
-`workplace.location.geopoint` (supposé GeoJSON `{type, coordinates:
-[longitude, latitude]}`, format standard mais non vérifié sur cette API
-précise). À corriger au premier essai avec un jeton valide.
+Révision, premier appel réel effectué (`scripts/verifier_lba.py`, jeton
+`LBA_API_KEY` d'un compte réel) : les deux hypothèses ci-dessus sont
+tranchées. `workplace.location.geopoint` est bien du GeoJSON `{type,
+coordinates: [longitude, latitude]}`, confirmé tel quel. En revanche
+`workplace.location.address` est **l'adresse postale complète**
+(« RUE DU CAPITAINE GEORGES 20130 CARGESE »), pas la seule commune —
+et la stocker telle quelle dans `Offre.commune` aurait cassé la
+déduplication multi-plateformes : l'empreinte se calcule sur
+(intitulé, entreprise, **commune**), donc une même offre vue aussi sur
+France Travail (`commune="Cargèse"`) n'aurait jamais été reconnue comme
+identique. `depuis_reponse_lba` extrait donc la ville et le code postal
+de la fin de l'adresse plutôt que de tout faire porter par `commune`.
 
 Ce que l'API ne fait pas
 ────────────────────────
@@ -46,6 +49,7 @@ consommateur.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any
 
@@ -57,6 +61,14 @@ logger = logging.getLogger(__name__)
 
 URL_BASE = "https://api.apprentissage.beta.gouv.fr/api"
 URL_RECHERCHE = f"{URL_BASE}/job/v1/search"
+
+# `workplace.location.address` est l'adresse postale complete (voir l'en-tete
+# du module) : "<voie...> <code postal> <ville>". Le code postal, cinq
+# chiffres, sert d'ancre pour separer la ville du reste — meilleur effort, une
+# adresse contenant un second nombre a cinq chiffres avant le code postal
+# tromperait l'extraction, mais c'est le seul repere disponible dans un champ
+# texte libre non structure.
+_CP_ET_VILLE = re.compile(r"(\d{5})[,\s]+(.+)$")
 
 # Cf. sdk/src/routes/jobs/job.routes.openapi.ts : enum du parametre
 # target_diploma_level. 3=CAP/BEP, 4=Bac, 5=Bac+2, 6=Bac+3/4, 7=Bac+5.
@@ -190,11 +202,27 @@ class SourceLaBonneAlternance:
         return None
 
 
+def _commune_et_code_postal(adresse: str | None) -> tuple[str | None, str | None]:
+    """Sépare ville et code postal de l'adresse postale complète renvoyée par
+    l'API — voir `_CP_ET_VILLE` et la note de module."""
+    if not adresse:
+        return None, None
+
+    correspondance = _CP_ET_VILLE.search(adresse.strip())
+    if not correspondance:
+        # Pas de code postal detectable : on garde l'adresse entiere plutot
+        # que de perdre l'information, au prix d'une empreinte moins fiable
+        # pour cette offre precise.
+        return _texte(adresse), None
+
+    return _texte(correspondance.group(2)), correspondance.group(1)
+
+
 def depuis_reponse_lba(brut: dict[str, Any]) -> Offre:
     """Convertit une offre du format La Bonne Alternance vers notre modèle.
 
     Voir l'en-tête du module pour la provenance de cette correspondance de
-    champs, et sa part d'hypothèse sur la structure exacte de `workplace`.
+    champs, confirmée par un appel réel.
     """
     identifiant = brut.get("identifier") or {}
     offre = brut.get("offer") or {}
@@ -211,6 +239,7 @@ def depuis_reponse_lba(brut: dict[str, Any]) -> Offre:
     codes_rome = [c for c in (offre.get("rome_codes") or []) if c]
     types_contrat = [t for t in (contrat.get("type") or []) if t]
     postuler = brut.get("apply") or {}
+    commune, code_postal = _commune_et_code_postal(localisation.get("address"))
 
     return Offre(
         source="labonnealternance",
@@ -220,14 +249,10 @@ def depuis_reponse_lba(brut: dict[str, Any]) -> Offre:
         entreprise=_texte(lieu_travail.get("name")) or _texte(lieu_travail.get("legal_name")),
         code_rome=",".join(codes_rome) if codes_rome else None,
         type_contrat=", ".join(types_contrat) if types_contrat else None,
-        # `address` est documentee comme l'adresse postale complete, sans
-        # champ distinct pour la seule commune : voir la note de module.
-        commune=_texte(localisation.get("address")),
-        code_postal=None,
+        commune=commune,
+        code_postal=code_postal,
         latitude=float(latitude) if latitude is not None else None,
         longitude=float(longitude) if longitude is not None else None,
         date_publication=_date_iso(publication.get("creation")),
-        # `apply.url` : reste l'hypothese documentee en tete de module, jamais
-        # verifiee sur un compte reel (voir la note ci-dessus).
         url=_texte(postuler.get("url")),
     )
