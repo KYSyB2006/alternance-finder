@@ -66,9 +66,25 @@ URL_RECHERCHE = f"{URL_BASE}/job/v1/search"
 # du module) : "<voie...> <code postal> <ville>". Le code postal, cinq
 # chiffres, sert d'ancre pour separer la ville du reste — meilleur effort, une
 # adresse contenant un second nombre a cinq chiffres avant le code postal
-# tromperait l'extraction, mais c'est le seul repere disponible dans un champ
-# texte libre non structure.
+# tromperait l'extraction. `_code_postal_plausible` reduit ce risque en
+# rejetant les captures hors de la plage reelle des codes postaux francais,
+# mais ne l'elimine pas : un numero de batiment ou de commande qui tombe
+# lui-meme dans la plage plausible (par ex. 12345) reste indetectable, faute
+# d'un autre repere dans un champ texte libre non structure.
 _CP_ET_VILLE = re.compile(r"(\d{5})[,\s]+(.+)$")
+
+# Plage plausible des codes postaux francais : metropole 01000-95999,
+# Monaco 98000, DOM 971xx-976xx et Nouvelle-Caledonie/TOM jusqu'a 98890.
+# Une borne large plutot qu'une liste exhaustive de departements valides —
+# le but est d'ecarter les valeurs manifestement impossibles (00000, 99999),
+# pas de valider un departement precis.
+_CODE_POSTAL_MIN = 1_000
+_CODE_POSTAL_MAX = 98_890
+
+
+def _code_postal_plausible(code: str) -> bool:
+    return _CODE_POSTAL_MIN <= int(code) <= _CODE_POSTAL_MAX
+
 
 # Cf. sdk/src/routes/jobs/job.routes.openapi.ts : enum du parametre
 # target_diploma_level. 3=CAP/BEP, 4=Bac, 5=Bac+2, 6=Bac+3/4, 7=Bac+5.
@@ -209,10 +225,12 @@ def _commune_et_code_postal(adresse: str | None) -> tuple[str | None, str | None
         return None, None
 
     correspondance = _CP_ET_VILLE.search(adresse.strip())
-    if not correspondance:
-        # Pas de code postal detectable : on garde l'adresse entiere plutot
-        # que de perdre l'information, au prix d'une empreinte moins fiable
-        # pour cette offre precise.
+    if not correspondance or not _code_postal_plausible(correspondance.group(1)):
+        # Pas de code postal detectable, ou nombre capture hors de la plage
+        # plausible (un numero precedant le vrai code postal, par exemple) :
+        # on garde l'adresse entiere plutot que d'accepter une valeur
+        # fausse, au prix d'une empreinte moins fiable pour cette offre
+        # precise.
         return _texte(adresse), None
 
     return _texte(correspondance.group(2)), correspondance.group(1)

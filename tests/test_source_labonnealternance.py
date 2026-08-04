@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from collecte.sources.labonnealternance import (  # noqa: E402
     SourceLaBonneAlternance,
+    _code_postal_plausible,
     _commune_et_code_postal,
     depuis_reponse_lba,
 )
@@ -258,6 +259,35 @@ def test_commune_et_code_postal_sans_cp_detectable():
 def test_commune_et_code_postal_adresse_absente():
     assert _commune_et_code_postal(None) == (None, None)
     assert _commune_et_code_postal("") == (None, None)
+
+
+def test_commune_et_code_postal_faux_positif_ecarte():
+    """Un numero a cinq chiffres hors plage plausible, place avant le vrai
+    code postal, ne doit pas etre accepte comme code postal — l'adresse
+    entiere est gardee, comme pour le cas « aucun code postal detectable »."""
+    commune, cp = _commune_et_code_postal("Batiment 00042, 90000 Belfort")
+    assert cp is None
+    assert commune == "Batiment 00042, 90000 Belfort"
+
+
+@pytest.mark.parametrize(
+    "code,attendu",
+    [
+        ("00999", False),  # sous la plage
+        ("01000", True),  # borne basse, metropole
+        ("20130", True),  # Corse
+        ("75116", True),  # Paris
+        ("90000", True),  # Belfort
+        ("97400", True),  # DOM, La Reunion
+        ("98000", True),  # Monaco
+        ("98890", True),  # borne haute, Nouvelle-Caledonie
+        ("98891", False),  # au-dessus de la plage
+        ("99999", False),  # manifestement impossible
+        ("00000", False),  # manifestement impossible
+    ],
+)
+def test_code_postal_plausible_plage(code, attendu):
+    assert _code_postal_plausible(code) is attendu
 
 
 def test_depuis_reponse_lba_adresse_reelle_sans_virgule():
