@@ -1,0 +1,45 @@
+# Blueprint Render (https://render.com/docs/blueprint-spec).
+#
+# Ne fait rien tout seul : à appliquer depuis le tableau de bord Render,
+# "New +" -> "Blueprint", en pointant vers ce dépôt. La création du compte
+# Render et la connexion du dépôt restent des actions manuelles.
+#
+# pgvector est disponible sur Render Postgres (CREATE EXTENSION vector,
+# PostgreSQL 13+ — vérifié sur render.com/docs/postgresql-extensions), mais
+# les droits exacts accordés à l'utilisateur fourni n'ont pas été testés ici.
+# Sans importance pratique : src/stockage_vectoriel.py essaie l'extension et
+# se replie sur le stockage en tableau si elle échoue (voir
+# pgvector_utilisable) — le service démarre dans les deux cas.
+
+databases:
+  - name: alternance-finder-db
+    plan: free
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: alternance-finder
+    runtime: docker
+    plan: free
+    healthCheckPath: /sante
+    envVars:
+      - key: PGHOST
+        fromDatabase:
+          name: alternance-finder-db
+          property: host
+      - key: PGPORT
+        fromDatabase:
+          name: alternance-finder-db
+          property: port
+      - key: PGDATABASE
+        fromDatabase:
+          name: alternance-finder-db
+          property: database
+      - key: PGUSER
+        fromDatabase:
+          name: alternance-finder-db
+          property: user
+      - key: PGPASSWORD
+        fromDatabase:
+          name: alternance-finder-db
+          property: password

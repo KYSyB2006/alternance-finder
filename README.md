@@ -535,3 +535,17 @@ dans [`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md), section « Hors
 `--source` choisit la plateforme (voir « Collecte réelle » ci-dessous), et la déduplication par
 empreinte fait qu'une même offre republiée sur plusieurs d'entre elles n'entre qu'une fois dans le
 corpus.
+
+## Déploiement
+
+`Dockerfile` et `render.yaml` préparent une démonstration publique sur [Render](https://render.com)
+— base Postgres gérée avec `pgvector`, service web construit depuis l'image Docker. Le conteneur
+est **stateless par choix** : à chaque démarrage, il reconstruit le corpus de démonstration (offres
+fictives, comme dans les captures d'écran ci-dessus) plutôt que de servir les offres réellement
+collectées, qui ne quittent jamais le poste local. Pour déployer : créer un compte Render, « New +
+→ Blueprint », pointer vers ce dépôt. Le reste (variables `PG*`, extension `pgvector`) est
+préconfiguré dans `render.yaml`.
+
+## Licence
+
+[MIT](LICENSE).
