@@ -6,6 +6,7 @@ chiffrée face à une référence par mots-clés.
 **Belva Samyra Yonta Kenne** — yontabelva@gmail.com
 
 [![Tests](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml/badge.svg)](https://github.com/KYSyB2006/alternance-finder/actions/workflows/tests.yml)
+[![Couverture](https://img.shields.io/badge/couverture-min.%2095%25-brightgreen)](https://github.com/KYSyB2006/alternance-finder/blob/main/.github/workflows/tests.yml)
 
 > **État : v1 fonctionnellement complète**, 4 critères d'acceptation sur 8 pleinement atteints.
 > Voir l'audit honnête dans [`docs/ACCEPTATION.md`](docs/ACCEPTATION.md), qui dit aussi ce qui
