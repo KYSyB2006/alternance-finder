@@ -73,28 +73,30 @@ Un verdict sans justification n'est pas contestable, donc pas vérifiable.
 ## 1 — Ce qui manque : l'ordonnancement
 
 `scripts/veiller.py` fait tourner un cycle de collecte, mais rien ne le
-déclenche. Le critère demande une collecte « sans intervention manuelle ».
+déclenche automatiquement. Le critère demande une collecte « sans
+intervention manuelle ».
 
-Ce n'est pas du code applicatif : c'est une tâche planifiée du système. Sous
-Windows :
+Ce n'est pas du code applicatif : c'est une tâche planifiée du système.
+`scripts/enregistrer_veille.ps1` **prépare** cette tâche sous Windows —
+il vérifie que le venv existe, écrit le journal dans `logs/veille.log`
+(via `veiller.py --log-fichier`) et enregistre un déclenchement quotidien :
 
 ```powershell
-$action  = New-ScheduledTaskAction -Execute "python" `
-           -Argument "scripts\veiller.py --budget 5 --lancer" `
-           -WorkingDirectory "C:\chemin\vers\alternance-finder"
-$trigger = New-ScheduledTaskTrigger -Daily -At 7am
-Register-ScheduledTask -TaskName "alternance-veille" -Action $action -Trigger $trigger
+powershell -ExecutionPolicy Bypass -File scripts\enregistrer_veille.ps1
 ```
 
-Sous Linux ou macOS, une ligne de `crontab` :
+Sous Linux ou macOS, une ligne de `crontab` équivalente, non automatisée par
+un script du dépôt :
 
 ```
-0 7 * * * cd /chemin/vers/alternance-finder && python scripts/veiller.py --budget 5 --lancer
+0 7 * * * cd /chemin/vers/alternance-finder && python scripts/veiller.py --budget 5 --lancer --log-fichier logs/veille.log
 ```
 
-Tant que cette tâche n'est pas enregistrée et vérifiée sur au moins quelques
-jours, le critère n'est pas tenu. L'écrire dans la documentation ne le tient
-pas non plus.
+Préparer la tâche n'est pas l'enregistrer : exécuter `enregistrer_veille.ps1`
+est une action volontaire, à faire une fois sur le poste où la veille doit
+tourner, et personne ne l'a encore fait. Tant que cette tâche n'est pas
+enregistrée et vérifiée sur au moins quelques jours, le critère n'est pas
+tenu. L'écrire dans la documentation ne le tient pas non plus.
 
 ## 4 et 5 — Ce qui dépend de l'annotation
 
