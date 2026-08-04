@@ -70,3 +70,22 @@ def test_log_fichier_ecrit_dans_le_fichier_demande(tmp_path):
             sys.stdout = origine
 
     assert "cycle de test" in cible.read_text(encoding="utf-8")
+
+
+def test_log_fichier_capture_aussi_stderr(tmp_path):
+    """Un echec avant le premier print() normal (ex. base injoignable) ecrit
+    sur stderr — sans redirection de stderr aussi, ce genre d'echec reste
+    invisible dans le journal d'une tache planifiee sans console.
+    """
+    cible = tmp_path / "veille.log"
+    sortie_origine, erreur_origine = sys.stdout, sys.stderr
+
+    with open(cible, "a", encoding="utf-8") as fichier:
+        try:
+            sys.stdout = Tee(sortie_origine, fichier)
+            sys.stderr = Tee(erreur_origine, fichier)
+            print("Base injoignable : test", file=sys.stderr)
+        finally:
+            sys.stdout, sys.stderr = sortie_origine, erreur_origine
+
+    assert "Base injoignable : test" in cible.read_text(encoding="utf-8")

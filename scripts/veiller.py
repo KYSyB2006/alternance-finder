@@ -133,12 +133,20 @@ def principal() -> int:
 
     arguments.log_fichier.parent.mkdir(parents=True, exist_ok=True)
     flux_origine = sys.stdout
+    erreur_origine = sys.stderr
     with open(arguments.log_fichier, "a", encoding="utf-8") as fichier_log:
+        # Les deux flux vers le meme fichier : un cycle qui echoue avant le
+        # premier print() normal (connexion base injoignable, par exemple)
+        # ecrit uniquement sur stderr — sans cette ligne, ce genre d'echec
+        # reste invisible dans le journal, ce qui video l'interet meme de
+        # --log-fichier pour une tache planifiee sans console.
         sys.stdout = Tee(flux_origine, fichier_log)
+        sys.stderr = Tee(erreur_origine, fichier_log)
         try:
             return _executer(arguments)
         finally:
             sys.stdout = flux_origine
+            sys.stderr = erreur_origine
 
 
 def _executer(arguments: argparse.Namespace) -> int:
