@@ -28,6 +28,19 @@ chiffrée face à une référence par mots-clés.
 > Captures prises sur le corpus de démonstration (`python scripts/demo.py`) : les entreprises et
 > offres qui y apparaissent (« Kappa Groupe », « Xi Analytics »...) sont fictives.
 
+## Fonctionnalités
+
+- **Recherche sémantique en langage naturel**, comparée en direct à une recherche par mots-clés
+  (systèmes S0/S1/S2 — voir « L'approche » ci-dessous)
+- **Collecte multi-source** : France Travail, La Bonne Alternance et Adzuna, avec déduplication
+  automatique des offres republiées sur plusieurs plateformes
+- **Candidature directe** : bouton « Postuler » sur les offres qui portent une URL de candidature
+  fournie par la source (`Offre.url`)
+- **Annotation à l'aveugle** intégrée à l'interface, pour construire le jeu de référence sans que
+  le juge sache quel système a proposé quelle offre
+- **Deux agents** : veille adaptative pour choisir quelles requêtes de collecte lancer, et
+  qualification (`retenue` / `écartée` / `à revoir`) pour filtrer les résultats
+
 ---
 
 ## Le problème
