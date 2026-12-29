@@ -1,0 +1,67 @@
+# Contexte de construction de l'image (voir Dockerfile).
+#
+# Ce fichier existe d'abord pour une raison de sécurité, pas de taille : le
+# Dockerfile fait `COPY . .`, donc sans exclusion explicite `.env` — qui
+# contient de vrais identifiants France Travail — se retrouve dans une couche
+# de l'image. Sur Render la question ne se pose pas (la construction part du
+# dépôt git, où `.env` n'a jamais été commité), mais un `docker build` lancé
+# sur le poste local, lui, embarquerait le secret. Une image poussée ensuite
+# quelque part le publierait, et supprimer le fichier dans une couche
+# ultérieure ne l'effacerait pas : les couches précédentes le conservent,
+# exactement comme l'historique git.
+#
+# Deux pièges de syntaxe, qui expliquent la forme des motifs ci-dessous :
+#
+#   1. Un fichier ignoré par git n'est PAS exclu du contexte pour autant. Ce
+#      fichier est lu par le démon Docker, qui ne consulte jamais .gitignore.
+#      La duplication avec .gitignore est donc voulue, pas un oubli.
+#   2. Les motifs sont comparés depuis la racine du contexte, avec les règles
+#      de `filepath.Match` de Go : `__pycache__` seul ne désigne que celui de
+#      la racine, pas `src/__pycache__`. D'où le préfixe `**/` — le seul
+#      caractère générique qui traverse les répertoires — partout où il faut
+#      atteindre toute la profondeur.
+#      (https://docs.docker.com/reference/dockerfile/#dockerignore-file)
+
+# ---- Secrets ----
+**/.env
+!.env.example
+
+# ---- Gestion de versions et environnements locaux ----
+.git
+.gitignore
+.github
+**/.venv
+**/venv
+.idea
+.vscode
+.claude
+
+# ---- Caches et artefacts de test ----
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+**/.coverage
+htmlcov
+
+# ---- Données locales ----
+# Le conteneur est stateless : il reconstruit le corpus de démonstration à
+# chaque démarrage (offres fictives). Il ne sert jamais les offres réellement
+# collectées, donc le cache des réponses d'API n'a rien à y faire.
+data/cache
+logs
+
+# Encodeur ajuste sur le corpus local : le conteneur reconstruit le sien au
+# demarrage, sur son propre corpus de demonstration.
+data/encodeur.joblib
+
+# ---- Ce qui ne sert pas à l'exécution ----
+tests
+docs
+*.md
+!README.md
+docker-compose.yml
+render.yaml
+Dockerfile
+**/.DS_Store
+**/Thumbs.db

@@ -22,11 +22,14 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+RACINE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RACINE / "src"))
+sys.path.insert(0, str(RACINE / "scripts"))
+
+from indexer import obtenir_encodeur  # noqa: E402
 
 from collecte.depot import DepotOffres  # noqa: E402
 from config import charger_env, parametres_pg  # noqa: E402
@@ -37,51 +40,20 @@ GRAS, ATTENUE, FIN = "\033[1m", "\033[2m", "\033[0m"
 
 
 def construire_encodeur(connexion, verbeux: bool = True):
-    """Choisit le meilleur encodeur disponible, et le dit.
+    """L'encodeur du projet, recharge depuis le fichier conserve.
 
-    L'encodeur TF-IDF doit être ajusté sur le corpus : on le fait ici, une fois,
-    à partir des textes déjà en base.
+    Ce script ajustait auparavant le sien sur le corpus. Tant que tous les
+    points d'entree faisaient de meme sur le corpus entier, ils retombaient sur
+    la meme base et cela ne se voyait pas. Depuis que l'indexation conserve
+    l'encodeur, un ajustement local encoderait la requete dans un espace
+    different de celui des vecteurs stockes : les scores resteraient plausibles
+    et n'auraient plus de sens. Voir indexer.obtenir_encodeur.
     """
-    modele = os.environ.get("MODELE_ENCODAGE")
-    try:
-        import sentence_transformers  # noqa: F401
-
-        from indexation.encodeur import EncodeurTransformers
-
-        encodeur = EncodeurTransformers(modele) if modele else EncodeurTransformers()
-        if verbeux:
-            print(f"{ATTENUE}encodeur : {encodeur.nom} (neuronal){FIN}")
-        return encodeur
-    except ImportError:
-        pass
-
-    try:
-        from indexation.encodeur_tfidf import EncodeurTfidf
-    except ImportError:
-        print(
-            "Aucun encodeur disponible : installer scikit-learn ou sentence-transformers.",
-            file=sys.stderr,
-        )
+    encodeur = obtenir_encodeur(DepotOffres(connexion), verbeux=False)
+    if encodeur is None:
         return None
-
-    with connexion.cursor() as curseur:
-        curseur.execute("SELECT intitule, description FROM offre LIMIT 5000")
-        lignes = curseur.fetchall()
-    if not lignes:
-        print("Corpus vide : lancer d'abord scripts/collecter.py --enregistrer", file=sys.stderr)
-        return None
-
-    from collecte.normalisation import Offre
-
-    corpus = [
-        Offre(source_id="", intitule=i or "", description=d).texte_a_encoder() for i, d in lignes
-    ]
-    encodeur = EncodeurTfidf(dimension=384).ajuster(corpus)
     if verbeux:
-        print(
-            f"{ATTENUE}encodeur : {encodeur.nom} (lexical, repli — "
-            f"sentence-transformers absent){FIN}"
-        )
+        print(f"{ATTENUE}encodeur : {encodeur.nom}{FIN}")
     return encodeur
 
 

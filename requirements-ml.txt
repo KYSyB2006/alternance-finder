@@ -4,6 +4,12 @@
 # Installation rapide, fonctionne hors ligne, suffit a valider toute la chaine.
 scikit-learn>=1.3
 
+# Serialisation de l'encodeur ajuste (src/indexation/persistance.py).
+# scikit-learn l'installe deja, mais le projet l'importe directement : une
+# dependance utilisee doit etre declaree, sinon elle disparait le jour ou
+# scikit-learn change de mecanique interne.
+joblib>=1.3
+
 # Option B : plongements neuronaux, nettement meilleurs sur la similarite
 # semantique mais lourds (PyTorch, ~2 Go) et sans binaire pour les versions
 # de Python les plus recentes. Decommenter une fois le reste en place.

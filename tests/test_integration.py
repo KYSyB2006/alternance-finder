@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from collecte.depot import DepotOffres  # noqa: E402
 from collecte.normalisation import Offre, dedupliquer, depuis_reponse_api  # noqa: E402
+from generation.rag import AssistantRAG  # noqa: E402
 from indexation.encodeur import EncodeurDeterministe  # noqa: E402
 from indexation.indexeur import Indexeur  # noqa: E402
 from recherche.filtres import Contraintes  # noqa: E402
@@ -251,6 +252,20 @@ def test_recherche_mots_cles_sans_correspondance(base_vierge):
     assert MoteurRecherche(base_vierge).recherche_mots_cles("astronaute", k=5) == []
 
 
+def test_recherche_mots_cles_sans_limite(base_vierge):
+    """`k=None` doit tout renvoyer, et « SQL » ne pas confondre avec « PostgreSQL »."""
+    offres = [
+        Offre(source_id=f"S{i}", intitule=f"Poste {i}", description="Maîtrise de SQL.")
+        for i in range(12)
+    ]
+    offres.append(Offre(source_id="P", intitule="Autre poste", description="PostgreSQL."))
+    DepotOffres(base_vierge).enregistrer(offres)
+
+    moteur = MoteurRecherche(base_vierge)
+    assert len(moteur.recherche_mots_cles("SQL", k=5)) == 5
+    assert len(moteur.recherche_mots_cles("sql", k=None)) == 12
+
+
 def test_recherche_hybride_applique_les_filtres(base_vierge):
     depot = DepotOffres(base_vierge)
     depot.enregistrer(offres_test())
@@ -262,6 +277,23 @@ def test_recherche_hybride_applique_les_filtres(base_vierge):
 
     intitules = [r.intitule for r in resultats]
     assert "Data Engineer" not in intitules, "offre en CDI non filtree"
+
+
+def test_rag_associe_chaque_offre_a_sa_description(base_vierge):
+    depot = DepotOffres(base_vierge)
+    depot.enregistrer(offres_test())
+    encodeur = EncodeurDeterministe()
+    Indexeur(depot, encodeur).indexer()
+
+    # Planchers a zero : on teste la lecture des descriptions, pas le classement.
+    moteur = MoteurRecherche(base_vierge, encodeur, plancher_absolu=0, plancher_relatif=0)
+    sources = AssistantRAG(moteur, modele=None, k=4).recuperer("data")
+
+    attendues = {o.intitule: o.description for o in offres_test()}
+    assert len(sources) == 4
+    for source in sources:
+        assert source.description in attendues[source.intitule]
+        assert source.description and "<p>" not in source.description
 
 
 def test_scores_bornes_et_rangs_consecutifs(base_vierge):

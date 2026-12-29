@@ -20,6 +20,14 @@
 #   Get-ScheduledTask -TaskName "AlternanceFinder-Veille"
 #   Start-ScheduledTask -TaskName "AlternanceFinder-Veille"   # premier declenchement manuel
 #   Get-Content logs\veille.log -Tail 40 -Wait
+#
+# Et surtout, apres le premier declenchement :
+#   (Get-ScheduledTaskInfo -TaskName "AlternanceFinder-Veille").LastTaskResult
+#
+# 0 = cycle reussi. Une valeur non nulle signale un cycle ou aucun appel n'a
+# abouti (identifiants, quota, reseau) : c'est le seul signal qu'un ordonnanceur
+# sait rendre sans qu'on lise le journal, et veiller.py a ete corrige pour le
+# produire -- il renvoyait 0 meme apres une panne totale.
 
 param(
     [string]$Heure = "08:00",
@@ -48,7 +56,10 @@ if (-not (Test-Path $DossierLogs)) {
     New-Item -ItemType Directory -Path $DossierLogs | Out-Null
 }
 
-$Argument = "`"$ScriptVeille`" --budget $Budget --lancer --log-fichier `"$FichierLog`""
+# --indexer : encode les offres neuves dans la foulee. Sans lui la tache
+# collecte chaque nuit des offres qui n'obtiennent jamais de vecteur, donc
+# invisibles a la recherche semantique -- une automatisation sans effet.
+$Argument = "`"$ScriptVeille`" --budget $Budget --lancer --indexer --log-fichier `"$FichierLog`""
 
 $Action = New-ScheduledTaskAction -Execute $Python -Argument $Argument -WorkingDirectory $Racine
 $Trigger = New-ScheduledTaskTrigger -Daily -At $Heure

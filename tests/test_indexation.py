@@ -254,7 +254,7 @@ def test_enregistrer_vecteurs_formate_pour_pgvector():
     sql, params = connexion.journal[0]
     assert "UPDATE offre SET vecteur" in sql
     assert "::vector" in sql
-    assert params[0] == "[0.500000,-0.250000,0.125000]"
+    assert params[0] == "[0.5,-0.25,0.125]"
     assert params[1] == 1
 
 

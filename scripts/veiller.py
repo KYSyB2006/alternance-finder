@@ -5,9 +5,10 @@ L'API impose un quota : on ne peut pas tout explorer. Ce script demande à
 l'agent quelles requêtes lancer, les exécute, et journalise le résultat — c'est
 ce journal qui alimentera la décision du cycle suivant.
 
-    python scripts/veiller.py --budget 5            # simulation, rien n'est lance
-    python scripts/veiller.py --budget 5 --lancer   # collecte reellement
-    python scripts/veiller.py --historique          # ce que l'agent a appris
+    python scripts/veiller.py --budget 5                      # simulation, rien n'est lance
+    python scripts/veiller.py --budget 5 --lancer             # collecte reellement
+    python scripts/veiller.py --budget 5 --lancer --indexer   # collecte puis encode
+    python scripts/veiller.py --historique                    # ce que l'agent a appris
 
 Sans `--lancer`, le script affiche le plan sans consommer de quota. C'est le
 mode par défaut, parce qu'un quota dépensé ne se récupère pas et qu'il vaut
@@ -23,6 +24,18 @@ seule : le coût réel d'un cycle est donc le budget multiplié par le nombre de
 sources disponibles, pas égal au budget. C'est un choix — obtenir plus
 d'offres inédites sur la même requête plutôt que d'élargir l'espace de
 requêtes — pas un oubli.
+
+Usage sans surveillance
+-----------------------
+Deux comportements n'existent que pour la tâche planifiée (voir
+`scripts/enregistrer_veille.ps1`) :
+
+- `--indexer` encode les offres neuves dans la foulée. Sans lui, une collecte
+  automatisée reste sans effet visible : une offre sans vecteur est exclue de
+  la recherche sémantique.
+- Un cycle dont **aucun** appel n'aboutit sort avec le code 1. Un ordonnanceur
+  ne lit que le code de sortie ; renvoyer 0 après une panne totale revenait à
+  garantir qu'une veille morte ne serait jamais remarquée.
 """
 
 from __future__ import annotations
@@ -33,6 +46,9 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE / "src"))
+sys.path.insert(0, str(RACINE / "scripts"))
+
+from indexer import indexer_offres  # noqa: E402
 
 from agents.veille import grille_candidates, planifier  # noqa: E402
 from collecte.depot import DepotOffres  # noqa: E402
@@ -125,6 +141,11 @@ def principal() -> int:
     )
     analyseur.add_argument("--historique", action="store_true", help="affiche ce qui a ete appris")
     analyseur.add_argument("--max", type=int, default=150, help="offres maximum par requete")
+    analyseur.add_argument(
+        "--indexer",
+        action="store_true",
+        help="encode les offres neuves dans la foulee (sinon elles restent invisibles en S1/S2)",
+    )
     analyseur.add_argument("--log-fichier", type=Path, help="ecrit aussi la sortie dans ce fichier")
     arguments = analyseur.parse_args()
 
@@ -219,8 +240,15 @@ def _executer(arguments: argparse.Namespace) -> int:
 
         print(f"\n{GRAS}Collecte{FIN}  ·  sources : {', '.join(s.nom for s in sources)}\n")
         total_neuves = 0
+        # Un cycle entierement en echec renvoyait 0, donc « reussite » pour le
+        # Planificateur Windows : des identifiants expires ou une API en panne
+        # laissaient la tache verte indefiniment. On compte les tentatives et
+        # celles qui aboutissent pour pouvoir distinguer les deux cas.
+        tentatives = 0
+        aboutissements = 0
         for etat in plan.exploitation + plan.exploration:
             for source in sources:
+                tentatives += 1
                 # `appels_consommes` est cumulatif sur la duree de vie de la
                 # source : on releve avant et apres pour obtenir le cout de
                 # cette requete seule. Journaliser le cumul fausserait tous
@@ -245,6 +273,7 @@ def _executer(arguments: argparse.Namespace) -> int:
                     )
                     continue
 
+                aboutissements += 1
                 offres, _ = dedupliquer(offres_brutes)
                 resultat = depot.enregistrer(offres)
                 depot.journaliser_essai(
@@ -261,7 +290,35 @@ def _executer(arguments: argparse.Namespace) -> int:
                 )
 
         print(f"\n{VERT}{total_neuves} offre(s) neuve(s) ajoutee(s).{FIN}")
-        print(f"{ATTENUE}Indexer ensuite :  python scripts/indexer.py{FIN}\n")
+
+        if tentatives and not aboutissements:
+            # Le cas qui doit remonter : plus rien ne fonctionne. Un echec
+            # partiel (une source sur trois) reste un cycle reussi — les
+            # quotas et les coupures ponctuelles sont le regime normal de ces
+            # API, et alerter dessus rendrait l'alerte inaudible.
+            print(
+                f"\nAucun des {tentatives} appels n'a abouti : identifiants, quota ou reseau.\n"
+                "Rien n'a ete collecte — le cycle est signale en echec pour que "
+                "l'ordonnanceur le montre.\n",
+                file=sys.stderr,
+            )
+            return 1
+
+        if not arguments.indexer:
+            print(f"{ATTENUE}Indexer ensuite :  python scripts/indexer.py{FIN}\n")
+            return 0
+
+        if not total_neuves:
+            print(f"{ATTENUE}Rien de neuf : indexation inutile.{FIN}\n")
+            return 0
+
+        # Sans cette etape, une collecte automatisee reste sans effet sur le
+        # produit : une offre sans vecteur est exclue de la recherche
+        # semantique (`WHERE vecteur IS NOT NULL`). Elle remonterait en S0,
+        # dont la colonne `recherche_tsv` est generee par la base, mais pas en
+        # S1 ni en S2 — c'est-a-dire pas la ou se joue l'interet du projet.
+        print(f"\n{GRAS}Indexation des offres neuves{FIN}\n")
+        return indexer_offres(depot, connexion)
 
     return 0
 

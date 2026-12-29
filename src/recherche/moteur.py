@@ -43,6 +43,46 @@ PLANCHER_ABSOLU = 0.05
 PLANCHER_RELATIF = 0.15
 
 
+# Deux distances qui diffèrent de moins que cela sont tenues pour égales au
+# moment du tri. C'est l'ordre de grandeur de l'écart entre les deux dialectes :
+# pgvector range la colonne en `float4`, le repli en `float8`, et un produit
+# scalaire sur 384 composantes accumule ~10⁻⁷ de différence. Sans ce palier,
+# deux offres quasi ex æquo permutent selon la base utilisée — observé en
+# comparant les deux dialectes sur la même requête. Le seuil reste cinq ordres
+# de grandeur sous le plancher de pertinence : il ne peut pas réordonner deux
+# offres réellement distinctes.
+TOLERANCE_TRI = 1e-6
+
+
+def ordonner_deterministe(lignes: list[tuple]) -> list[tuple]:
+    """Trie des lignes `(id, …, distance)` de façon reproductible.
+
+    Le départage se fait sur l'identifiant, et non dans le `ORDER BY` SQL :
+    mesuré, ajouter `, id` au tri de la requête prive pgvector de son index
+    HNSW — le plan bascule de `Index Scan` à un tri complet, et la latence
+    passe de 1,8 ms constants à 5,4 ms sur 6 000 offres, en croissance avec le
+    corpus. Trier les k lignes déjà rapportées coûte, lui, un temps négligeable.
+
+    Les distances proches sont **groupées**, et non arrondies à un pas fixe.
+    La première version de cette fonction quantifiait (`round(d / 1e-6)`) : deux
+    valeurs distantes de 5·10⁻⁷ tombaient alors dans deux paliers différents dès
+    qu'elles encadraient une frontière — c'est-à-dire une fois sur deux, ce qui
+    ne réglait rien. Grouper par proximité au premier élément du groupe n'a pas
+    ce défaut.
+    """
+    par_distance = sorted(lignes, key=lambda ligne: (float(ligne[-1]), ligne[0]))
+
+    ordonnees: list[tuple] = []
+    groupe: list[tuple] = []
+    for ligne in par_distance:
+        if groupe and float(ligne[-1]) - float(groupe[0][-1]) >= TOLERANCE_TRI:
+            ordonnees.extend(sorted(groupe, key=lambda ligne: ligne[0]))
+            groupe = []
+        groupe.append(ligne)
+    ordonnees.extend(sorted(groupe, key=lambda ligne: ligne[0]))
+    return ordonnees
+
+
 def filtrer_par_pertinence(
     resultats: list[Resultat],
     plancher_absolu: float = PLANCHER_ABSOLU,
@@ -160,7 +200,7 @@ class MoteurRecherche:
 
     # ── S0 : référence par mots-clés ─────────────────────────────────────────
 
-    def recherche_mots_cles(self, requete: str, k: int = 10) -> list[Resultat]:
+    def recherche_mots_cles(self, requete: str, k: int | None = 10) -> list[Resultat]:
         """Recherche plein texte française.
 
         `plainto_tsquery` interprète la saisie comme une conjonction de termes,
@@ -168,6 +208,9 @@ class MoteurRecherche:
         Une offre qui ne contient aucun des mots ne remonte pas du tout — c'est
         exactement la limite que le sémantique doit dépasser, et il faut donc
         la laisser s'exprimer plutôt que de l'atténuer.
+
+        `k=None` renvoie toutes les offres trouvées : PostgreSQL lit `LIMIT NULL`
+        comme une absence de limite.
         """
         if not requete.strip():
             return []
@@ -225,7 +268,7 @@ class MoteurRecherche:
                 dialecte.sql_recherche("id, intitule, entreprise, commune, url"),
                 dialecte.parametres_recherche(vecteur, k),
             )
-            lignes = curseur.fetchall()
+            lignes = ordonner_deterministe(curseur.fetchall())
 
         # La distance cosinus vaut 0 pour deux vecteurs identiques et 2 a
         # l'oppose. On la convertit en similarite croissante dans [0,1].
@@ -313,7 +356,7 @@ class MoteurRecherche:
                 dialecte.sql_recherche("id, intitule, entreprise, commune, description, url"),
                 dialecte.parametres_recherche(vecteur, limite),
             )
-            return curseur.fetchall()
+            return ordonner_deterministe(curseur.fetchall())
 
     # ── Utilitaire de comparaison ────────────────────────────────────────────
 

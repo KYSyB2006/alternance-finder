@@ -40,6 +40,8 @@ chiffrée face à une référence par mots-clés.
   le juge sache quel système a proposé quelle offre
 - **Deux agents** : veille adaptative pour choisir quelles requêtes de collecte lancer, et
   qualification (`retenue` / `écartée` / `à revoir`) pour filtrer les résultats
+- **Questions en langage naturel (RAG)** : un modèle de langage local répond à partir des offres
+  retrouvées et cite ses sources, en ligne de commande
 
 ---
 
@@ -179,7 +181,20 @@ de ce qu'on obtiendrait sur France Travail.
 
 ```bash
 python scripts/indexer.py            # encode les offres sans vecteur, reprend où il s'arrête
+python scripts/indexer.py --reajuster  # réajuste l'encodeur et réencode TOUT le corpus
 ```
+
+L'encodeur TF-IDF est **ajusté une fois, puis conservé** dans `data/encodeur.joblib`. Ce n'est pas
+une optimisation : son vocabulaire et la base produite par la SVD dépendent des textes vus, donc
+un réajustement définit un autre espace vectoriel dans lequel les vecteurs déjà stockés ne veulent
+plus rien dire. Rien ne le signalerait — les scores resteraient plausibles. `--reajuster` est la
+seule façon de le refaire, et elle réencode tout le corpus pour cette raison. Le fichier est un
+artefact reconstructible, ignoré par git.
+
+Il est aussi rattaché au corpus qui l'a produit : changer de base le fait refuser et réajuster
+— sinon, passer de la démonstration aux offres réelles encoderait les secondes avec le
+vocabulaire des premières. Et si le corpus double, un avertissement invite à réajuster, sans le
+faire d'autorité.
 
 ## Interface web
 
@@ -216,6 +231,35 @@ neuronal ne produisant pas les mêmes valeurs.
 L'interface indique combien de résultats ont été retenus sur combien de demandés. Rendre `k`
 résultats coûte que coûte reviendrait à traiter le nombre comme l'objectif, alors que l'objectif
 est la pertinence.
+
+## Poser une question aux offres (RAG)
+
+```bash
+ollama pull gemma3:4b                # une fois, après avoir installé https://ollama.com
+python scripts/questionner.py "Quelles offres demandent du SQL ?"
+python scripts/questionner.py "Quelles offres demandent du SQL ?" --voir-prompt
+python scripts/questionner.py "Résume ces offres" --contient SQL
+```
+
+La question est réduite à ses mots utiles (« Combien d'offres demandent SQL ? » devient « SQL »), puis
+cherchée par le sens et par mots-clés ; les deux classements sont fusionnés par rang et les annonces
+republiées à l'identique écartées. La description des offres retenues (5 par défaut, `-k` pour changer)
+est écrite dans le prompt, et le modèle répond en citant leur numéro. Le modèle tourne en local :
+ni clé, ni compte. `--voir-prompt` montre ce qu'il reçoit sans l'appeler, pour savoir si une
+mauvaise réponse vient de la recherche ou du modèle.
+
+**Limites.**
+
+- La vérification porte sur l'existence des offres citées, pas sur la fidélité de la phrase.
+- Le modèle ne voit que `k` offres. Pour toutes les obtenir, `--contient` cherche un mot dans la base
+  entière : la liste affichée est complète, même si le modèle n'en lit que 12.
+- `--contient` cherche le mot exact : « SQL » ne trouve pas « PostgreSQL ».
+- Le tri des mots utiles repose sur une liste fixe. Mesuré sur 166 annonces réelles et 10 technologies
+  (42 extraits utiles possibles) : « Combien d'offres demandent X ? » passe de 13 à 40 extraits
+  contenant le terme, mais une tournure imprévue (« Je voudrais travailler avec X… ») de 24 à 22.
+- Aucune évaluation chiffrée des réponses à ce stade : seulement un essai sur cinq questions et le corpus de
+  démonstration. `gemma3:4b` y a répondu correctement ; `qwen2.5:3b` ne trouvait pas une offre
+  demandant SQL pourtant présente dans son prompt.
 
 ## Annotation à l'aveugle
 
@@ -299,6 +343,7 @@ poser un lien qui ne mènerait nulle part.
 src/collecte/     client API, normalisation, déduplication
 src/indexation/   encodage vectoriel, gestion de l'index
 src/recherche/    recherche sémantique, filtres, classement
+src/generation/   réponses rédigées à partir des offres (RAG), accès au modèle
 src/evaluation/   métriques de classement (precision@k, NDCG, MRR)
 src/api/          service HTTP et page de recherche
 src/agents/       agent de veille (collecte) et agent de qualification
@@ -316,7 +361,8 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 560 tests, sans base ni modèle — quelques secondes
+pytest -m "not integration"      # 637 tests, sans base ni modèle — quelques secondes
+pytest -m integration            # 18 de plus, avec base — voir plus bas
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe
@@ -331,7 +377,8 @@ python scripts/base_ephemere.py --sans-pgvector -- pytest -m integration
 
 `base_ephemere.py` démarre un PostgreSQL temporaire (`pip install pgserver`, sans droits
 administrateur) et l'efface ensuite. Il ne remplace pas la base du projet, qui reste celle de
-`compose.yml` ; il sert à ce que les tests d'intégration restent lançables sans installation.
+`docker-compose.yml` ; il sert à ce que les tests d'intégration restent lançables sans
+installation.
 
 L'option `--sans-pgvector` est la plus utile : elle reproduit une base où l'extension ne peut pas
 être installée, donc le **chemin de repli** — exactement la configuration où le défaut passé était
@@ -405,9 +452,10 @@ L'API impose un quota : on ne peut pas tout explorer. L'agent choisit, à chaque
 requêtes lancer.
 
 ```bash
-python scripts/veiller.py --budget 5             # affiche le plan, ne consomme rien
-python scripts/veiller.py --budget 5 --lancer    # collecte réellement
-python scripts/veiller.py --historique           # ce qu'il a appris
+python scripts/veiller.py --budget 5                     # affiche le plan, ne consomme rien
+python scripts/veiller.py --budget 5 --lancer            # collecte réellement
+python scripts/veiller.py --budget 5 --lancer --indexer  # collecte puis encode
+python scripts/veiller.py --historique                   # ce qu'il a appris
 ```
 
 Sans `--lancer`, rien n'est appelé : un quota dépensé ne se récupère pas, mieux vaut voir ce que
@@ -420,8 +468,19 @@ une tâche planifiée qui ne conserve pas la sortie console (Windows Task Schedu
 perd tout en silence.
 
 ```bash
-python scripts/veiller.py --budget 5 --lancer --log-fichier logs/veille.log
+python scripts/veiller.py --budget 5 --lancer --indexer --log-fichier logs/veille.log
 ```
+
+Deux comportements existent pour cet usage précis, et pas pour l'usage interactif :
+
+- **`--indexer`** encode les offres neuves dans la foulée. Sans lui, une collecte automatisée
+  reste sans effet visible : une offre sans vecteur est exclue de la recherche sémantique. Elle
+  remonterait en S0, dont la colonne `recherche_tsv` est générée par la base, mais pas en S1 ni
+  en S2 — c'est-à-dire pas là où se joue l'intérêt du projet.
+- **Un cycle dont aucun appel n'aboutit sort avec le code 1.** Un ordonnanceur ne lit que le code
+  de sortie ; renvoyer 0 après une panne totale — identifiants expirés, quota, réseau — revenait
+  à garantir qu'une veille morte ne serait jamais remarquée. Un échec *partiel* reste un succès :
+  les coupures ponctuelles sont le régime normal de ces API.
 
 Sous Windows, `scripts/enregistrer_veille.ps1` prépare une tâche planifiée quotidienne (action,
 déclencheur, dossier de travail, chemin du venv, journal dans `logs/veille.log`) — l'exécuter est
@@ -429,6 +488,14 @@ une action volontaire, à faire une fois sur le poste où la veille doit tourner
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\enregistrer_veille.ps1
+```
+
+Après le premier déclenchement, c'est le code de sortie qu'il faut regarder — pas seulement le
+journal :
+
+```powershell
+Start-ScheduledTask -TaskName "AlternanceFinder-Veille"
+(Get-ScheduledTaskInfo -TaskName "AlternanceFinder-Veille").LastTaskResult   # 0 = cycle réussi
 ```
 
 Trois règles, et la raison de chacune :
@@ -545,6 +612,11 @@ fictives, comme dans les captures d'écran ci-dessus) plutôt que de servir les 
 collectées, qui ne quittent jamais le poste local. Pour déployer : créer un compte Render, « New +
 → Blueprint », pointer vers ce dépôt. Le reste (variables `PG*`, extension `pgvector`) est
 préconfiguré dans `render.yaml`.
+
+Le `Dockerfile` fait `COPY . .`, ce qui embarquerait `.env` — donc de vrais identifiants France
+Travail — dans une couche de l'image si rien ne l'en empêchait. `.dockerignore` l'exclut, avec le
+reste de ce qui ne sert pas à l'exécution. Render n'était pas concerné (il construit depuis le
+dépôt git, où `.env` n'a jamais été commité) ; un `docker build` lancé en local, si.
 
 ## Licence
 
