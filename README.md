@@ -241,7 +241,9 @@ python scripts/questionner.py "Quelles offres demandent du SQL ?" --voir-prompt
 python scripts/questionner.py "Résume ces offres" --contient SQL
 ```
 
-Le moteur retrouve les offres les plus proches (5 par défaut, `-k` pour changer), leur description
+La question est réduite à ses mots utiles (« Combien d'offres demandent SQL ? » devient « SQL »), puis
+cherchée par le sens et par mots-clés ; les deux classements sont fusionnés par rang et les annonces
+republiées à l'identique écartées. La description des offres retenues (5 par défaut, `-k` pour changer)
 est écrite dans le prompt, et le modèle répond en citant leur numéro. Le modèle tourne en local :
 ni clé, ni compte. `--voir-prompt` montre ce qu'il reçoit sans l'appeler, pour savoir si une
 mauvaise réponse vient de la recherche ou du modèle.
@@ -252,7 +254,10 @@ mauvaise réponse vient de la recherche ou du modèle.
 - Le modèle ne voit que `k` offres. Pour toutes les obtenir, `--contient` cherche un mot dans la base
   entière : la liste affichée est complète, même si le modèle n'en lit que 12.
 - `--contient` cherche le mot exact : « SQL » ne trouve pas « PostgreSQL ».
-- Aucune évaluation chiffrée à ce stade : seulement un essai sur cinq questions et le corpus de
+- Le tri des mots utiles repose sur une liste fixe. Mesuré sur 166 annonces réelles et 10 technologies
+  (42 extraits utiles possibles) : « Combien d'offres demandent X ? » passe de 13 à 40 extraits
+  contenant le terme, mais une tournure imprévue (« Je voudrais travailler avec X… ») de 24 à 22.
+- Aucune évaluation chiffrée des réponses à ce stade : seulement un essai sur cinq questions et le corpus de
   démonstration. `gemma3:4b` y a répondu correctement ; `qwen2.5:3b` ne trouvait pas une offre
   demandant SQL pourtant présente dans son prompt.
 
@@ -356,7 +361,7 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 628 tests, sans base ni modèle — quelques secondes
+pytest -m "not integration"      # 637 tests, sans base ni modèle — quelques secondes
 pytest -m integration            # 18 de plus, avec base — voir plus bas
 ```
 

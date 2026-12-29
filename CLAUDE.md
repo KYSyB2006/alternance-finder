@@ -135,7 +135,7 @@ filtres passés »).
 
 ## État
 
-628 tests unitaires + 18 d'intégration, 97 % de couverture
+637 tests unitaires + 18 d'intégration, 97 % de couverture
 (`pytest -m "not integration" --cov=src`, mesure verifiee et non plus affirmee —
 la CI l'echoue desormais sous 95 %). **Ce compte se périme à chaque chantier** :
 il a été écrit 520, puis 560, et valait 593 au moment où on l'a recompté. Le
@@ -384,6 +384,17 @@ aucun nouveau chemin d'ajustement.
 - **`--contient MOT` pour les questions exhaustives** : la liste vient de S0 sans limite
   (`recherche_mots_cles(k=None)`), pas du modèle, qui n'en lit que 12
   (`MAX_OFFRES_FILTREES`). Mot exact : « SQL » ne trouve pas « PostgreSQL ».
+- **Recherche hybride** (`mots_utiles`, `fusionner`) : S1 et S0 sur la question réduite à
+  ses mots utiles, fusion par rang. Envoyer la phrase entière à S0 ne sert à rien :
+  `plainto_tsquery` exige tous les mots. S0/S1/S2 eux-mêmes ne changent pas, ce sont les
+  systèmes que l'évaluation compare. Mesure sur 166 annonces réelles, 10 technologies,
+  42 extraits utiles possibles : 13 → 40 sur « Combien d'offres demandent X ? », mais
+  24 → 22 sur une tournure imprévue. La liste `MOTS_DE_QUESTION` est la limite.
+- **Un encodeur périmé passait inaperçu** : ajusté sur 231 offres, corpus de 2 362, et une
+  signature sans `ajuste_sur`, donc aucune alerte. L'absence d'information alerte désormais.
+- **Défaut connu, non corrigé** : `normaliser` ne décode pas les entités HTML, donc
+  « Junior &amp; Data » et « Junior & Data » ont deux empreintes. Le corriger change les
+  empreintes stockées : il faudra une migration.
 - **Modèle par défaut choisi sur cinq questions** et le corpus de démonstration :
   un essai, pas une évaluation. Ne pas en tirer de pourcentage.
 - Le RAG n'est pas branché sur l'API ni sur l'interface web.

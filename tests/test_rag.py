@@ -16,6 +16,9 @@ from generation.rag import (
     AssistantRAG,
     Source,
     construire_messages,
+    extraire,
+    fusionner,
+    mots_utiles,
     verifier_citations,
 )
 from recherche.moteur import Resultat
@@ -28,7 +31,8 @@ class FauxMoteur:
         self.resultats, self.descriptions = resultats, descriptions
         self.connexion = self
 
-    def recherche_hybride(self, requete, contraintes, k):
+    def recherche_semantique(self, requete, k):
+        self.requete = requete
         return self.resultats[:k]
 
     def recherche_mots_cles(self, requete, k):
@@ -77,6 +81,52 @@ def test_chaque_offre_garde_sa_description():
     assert sources[1].description == ""
 
 
+@pytest.mark.parametrize(
+    ("question", "attendu"),
+    [
+        ("Combien d'offres demandent SQL ?", ["SQL"]),
+        (
+            "Quelles offres d'analyse de données sont à Besançon ?",
+            ["analyse", "données", "Besançon"],
+        ),
+        ("Qui utilise C++, C# ou Node.js.", ["C++", "C#", "Node.js"]),
+        ("Combien d'offres ?", ["Combien", "d", "offres"]),
+    ],
+)
+def test_mots_utiles(question, attendu):
+    assert mots_utiles(question) == attendu
+
+
+def test_la_recherche_recoit_les_mots_utiles():
+    a = assistant("")
+    a.recuperer("Combien d'offres demandent SQL ?")
+    assert a.moteur.requete == "SQL"
+
+
+def test_fusion_favorise_les_offres_presentes_dans_les_deux_listes():
+    def liste(*ids):
+        return [Resultat(i, "", None, None, 0.0, rang) for rang, i in enumerate(ids, 1)]
+
+    assert [r.offre_id for r in fusionner(liste(1, 2, 3), liste(4, 3))] == [3, 1, 4, 2]
+
+
+def test_extrait_montre_le_mot_cherche_meme_loin():
+    description = "a " * 2000 + "maîtrise de SQL exigée " + "b " * 2000
+    extrait = extraire(description, ["sql"])
+    assert "SQL" in extrait and extrait.startswith("a a")
+    assert len(extrait) <= LONGUEUR_DESCRIPTION + 10
+    assert extraire(description, ["cobol"]) == description[:LONGUEUR_DESCRIPTION]
+    # « SQL » dans « MySQL » n'est pas le mot cherché.
+    assert "MySQL" not in extraire("a " * 2000 + "MySQL", ["SQL"])
+
+
+def test_annonces_republiees_a_l_identique_ecartees():
+    resultats = [Resultat(i, "Dev", nom, None, 1.0, i) for i, nom in enumerate("ABC", 1)]
+    moteur = FauxMoteur(resultats, {1: "Même texte.", 2: "<p>même texte</p>", 3: "Autre."})
+    sources = AssistantRAG(moteur, FauxModele("")).recuperer("SQL")
+    assert [(s.numero, s.offre_id) for s in sources] == [(1, 1), (2, 3)]
+
+
 def test_le_prompt_contient_les_offres_et_la_question():
     systeme, utilisateur = construire_messages("SQL ?", assistant("").recuperer("SQL ?"))
     assert SANS_REPONSE in systeme["content"]
@@ -122,7 +172,7 @@ def test_sans_offre_le_modele_n_est_pas_appele():
 def test_filtre_sur_un_mot_garde_toutes_les_offres():
     total = MAX_OFFRES_FILTREES + 3
     resultats = [Resultat(i, f"Offre {i}", None, None, 1.0, i) for i in range(1, total + 1)]
-    moteur = FauxMoteur(resultats, {i: "SQL" for i in range(1, total + 1)})
+    moteur = FauxMoteur(resultats, {i: f"SQL {i}" for i in range(1, total + 1)})
     reponse = AssistantRAG(moteur, FauxModele("Oui [1].")).repondre_contenant("Résume", "SQL")
     assert len(reponse.trouvees) == total
     assert len(reponse.sources) == MAX_OFFRES_FILTREES
@@ -138,6 +188,7 @@ def test_filtre_sans_resultat_n_appelle_pas_le_modele():
 class FausseSession:
     def __init__(self, statut=200, corps=None, erreur=None):
         self.status_code, self.corps, self.erreur = statut, corps, erreur
+        self.text = "model requires more system memory"
 
     def post(self, url, json, timeout):
         self.envoi = (url, json)
@@ -164,7 +215,7 @@ def test_ollama_renvoie_le_texte():
         (FausseSession(erreur=requests.ConnectionError()), "lancer"),
         (FausseSession(erreur=requests.Timeout()), "plus petit"),
         (FausseSession(statut=404), "ollama pull"),
-        (FausseSession(statut=500), "500"),
+        (FausseSession(statut=500), "500 : model requires more system memory"),
         (FausseSession(corps={}), "illisible"),
     ],
 )

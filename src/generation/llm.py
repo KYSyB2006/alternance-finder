@@ -66,7 +66,11 @@ class ClientOllama:
         if reponse.status_code == 404:
             raise ModeleIndisponible(f"Modèle absent : ollama pull {self.modele}")
         if reponse.status_code != 200:
-            raise ModeleIndisponible(f"Ollama a répondu {reponse.status_code}.")
+            # Le corps dit pourquoi (mémoire insuffisante, le plus souvent) :
+            # sans lui, « 500 » ne permet pas d'agir.
+            raise ModeleIndisponible(
+                f"Ollama a répondu {reponse.status_code} : {reponse.text.strip()[:500]}"
+            )
         try:
             return reponse.json()["message"]["content"].strip()
         except (ValueError, KeyError, TypeError, AttributeError) as erreur:

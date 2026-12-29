@@ -30,6 +30,7 @@ sys.path.insert(0, str(RACINE / "scripts"))
 
 from rechercher import _expliquer_echec_connexion, construire_encodeur  # noqa: E402
 
+from collecte.normalisation import nettoyer_html  # noqa: E402
 from config import charger_env, parametres_pg  # noqa: E402
 from generation.llm import ClientOllama, ModeleIndisponible  # noqa: E402
 from generation.rag import AssistantRAG, construire_messages  # noqa: E402
@@ -88,9 +89,9 @@ def main() -> int:
     if args.contient:
         print(f"\n{len(reponse.trouvees)} offre(s) contiennent « {args.contient} » :")
         for r in reponse.trouvees:
-            print(f"  - {r.intitule} · {r.entreprise or '?'} {r.url or ''}")
+            print(f"  - {nettoyer_html(r.intitule)} · {r.entreprise or '?'} {r.url or ''}")
         if len(reponse.trouvees) > len(reponse.sources):
-            print(f"Le modèle n'a lu que les {len(reponse.sources)} premières.")
+            print(f"Le modèle en a lu {len(reponse.sources)}, sans les annonces en double.")
     if not reponse.fiable:
         print("\nAttention : source inventée ou absente, réponse à vérifier.")
     return 0

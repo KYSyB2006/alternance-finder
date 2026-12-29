@@ -2,7 +2,7 @@
 
 Quatre étapes, une fonction ou méthode chacune :
 
-1. récupérer  `AssistantRAG.recuperer`  le moteur existant trouve les offres
+1. récupérer  `AssistantRAG.recuperer`  recherche par le sens et par mots-clés
 2. augmenter  `construire_messages`     on écrit ces offres dans le prompt
 3. générer    `ModeleLangage.generer`   le modèle rédige
 4. vérifier   `verifier_citations`      on contrôle les numéros cités
@@ -18,15 +18,33 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from collecte.normalisation import nettoyer_html
-from recherche.filtres import Contraintes
+from collecte.normalisation import nettoyer_html, normaliser
 from recherche.moteur import MoteurRecherche, Resultat
 
 from .llm import Message, ModeleLangage
 
-# Même limite que `Offre.texte_a_encoder` : le modèle lit la partie de l'offre
-# qui a servi à la retrouver.
+# Longueur de l'extrait de description donné au modèle, en caractères.
 LONGUEUR_DESCRIPTION = 1500
+
+# Candidats demandés à chaque recherche : assez pour qu'il en reste k une fois
+# les listes fusionnées et les doublons écartés.
+CANDIDATS = 20
+
+# Mots qui servent à poser la question, pas à décrire une offre. Gardés, ils
+# noient le terme utile et font échouer la recherche par mots-clés, qui exige
+# tous les mots.
+MOTS_DE_QUESTION = frozenset(
+    """
+    combien quel quelle quels quelles qui que quoi comment ou est ce sont a ont y t il elle
+    ils elles je tu me moi peux veux
+    un une le la les l de du des d en au aux dans sur pour avec par et ces cette
+    offre offres poste postes annonce annonces entreprise entreprises profil profils
+    alternance alternances
+    demande demandent demander demandant exige exigent recherche recherchent cherche cherchent
+    propose proposent utilise utilisent contient contiennent mentionne mentionnent parle parlent
+    trouve trouver donne liste montre resume faut connaitre maitriser
+    """.split()  # noqa: SIM905 — une liste de 100 chaines serait illisible
+)
 
 # Nombre maximal d'offres écrites dans le prompt quand on filtre sur un mot :
 # au-delà, il risquerait de dépasser la fenêtre du modèle (`num_ctx`).
@@ -84,6 +102,54 @@ class Reponse:
         return SANS_REPONSE not in self.texte and bool(self.citees) and not self.inconnues
 
 
+# ── Étape 1 : récupérer ──────────────────────────────────────────────────────
+
+
+def mots_utiles(question: str) -> list[str]:
+    """Retire les mots de question : « Combien d'offres demandent SQL ? » → ["SQL"].
+
+    S'il ne reste rien, on garde tous les mots : mieux vaut une recherche vague
+    qu'une recherche vide.
+    """
+    mots = re.findall(r"\w[\w+#.-]*(?<![.-])", question)
+    return [m for m in mots if normaliser(m) not in MOTS_DE_QUESTION] or mots
+
+
+def fusionner(*listes: Sequence[Resultat]) -> list[Resultat]:
+    """Fusionne des classements par rang (Reciprocal Rank Fusion).
+
+    Les scores des deux recherches ne se comparent pas ; les rangs, si. Une offre
+    bien placée dans les deux listes passe devant. 60 est la constante usuelle :
+    elle évite qu'une première place écrase tout le reste.
+    """
+    points: dict[int, float] = {}
+    offres: dict[int, Resultat] = {}
+    for liste in listes:
+        for rang, resultat in enumerate(liste, 1):
+            points[resultat.offre_id] = points.get(resultat.offre_id, 0.0) + 1 / (60 + rang)
+            offres.setdefault(resultat.offre_id, resultat)
+    return [offres[i] for i in sorted(points, key=lambda i: (-points[i], i))]
+
+
+def extraire(description: str, mots: Sequence[str]) -> str:
+    """Le début de la description, plus le passage d'un mot cherché s'il vient après.
+
+    Sans cela, une offre trouvée grâce à « SQL » pouvait arriver au modèle avec
+    « SQL » coupé.
+    """
+    debut = description[:LONGUEUR_DESCRIPTION]
+    for mot in mots:
+        motif = re.compile(rf"(?<!\w){re.escape(mot)}(?!\w)", re.IGNORECASE)
+        if motif.search(debut):
+            continue
+        if trouve := motif.search(description):
+            coupe = LONGUEUR_DESCRIPTION * 2 // 3
+            passage = max(coupe, trouve.start() - 200)
+            reste = LONGUEUR_DESCRIPTION - coupe
+            return f"{description[:coupe]} […] {description[passage : passage + reste]}"
+    return debut
+
+
 # ── Étape 2 : augmenter ──────────────────────────────────────────────────────
 
 
@@ -127,30 +193,48 @@ class AssistantRAG:
         self.modele = modele
         self.k = k
 
-    def recuperer(self, question: str, contraintes: Contraintes | None = None) -> list[Source]:
-        """Étape 1 : les k offres les plus proches, avec leur description.
-
-        Le moteur ne renvoie pas la description, inutile à l'affichage d'une
-        liste. Le modèle en a besoin : c'est là que sont les compétences.
-        """
-        return self._en_sources(
-            self.moteur.recherche_hybride(question, contraintes or Contraintes(), self.k)
+    def recuperer(self, question: str) -> list[Source]:
+        """Étape 1 : les k meilleures offres, par le sens et par mots-clés."""
+        mots = mots_utiles(question)
+        requete = " ".join(mots)
+        resultats = fusionner(
+            self.moteur.recherche_semantique(requete, CANDIDATS),
+            self.moteur.recherche_mots_cles(requete, CANDIDATS),
         )
+        return self._en_sources(resultats, mots, self.k)
 
-    def _en_sources(self, resultats: Sequence[Resultat]) -> list[Source]:
+    def _en_sources(
+        self, resultats: Sequence[Resultat], mots: Sequence[str], maximum: int
+    ) -> list[Source]:
+        """Ajoute les descriptions, et écarte les annonces republiées à l'identique.
+
+        La déduplication à l'enregistrement compare intitulé, entreprise et
+        commune : elle laisse passer « DIFFAZUR » et « STE DIFFAZUR ». Ici, deux
+        descriptions identiques n'apprennent rien de plus au modèle.
+        """
         descriptions = self._descriptions(resultats)
-        return [
-            Source(
-                numero=numero,
-                offre_id=r.offre_id,
-                intitule=nettoyer_html(r.intitule),
-                entreprise=r.entreprise,
-                commune=r.commune,
-                description=nettoyer_html(descriptions.get(r.offre_id))[:LONGUEUR_DESCRIPTION],
-                url=r.url,
+        sources: list[Source] = []
+        vues: set[str] = set()
+        for r in resultats:
+            description = nettoyer_html(descriptions.get(r.offre_id))
+            cle = normaliser(description)
+            if cle and cle in vues:
+                continue
+            vues.add(cle)
+            sources.append(
+                Source(
+                    numero=len(sources) + 1,
+                    offre_id=r.offre_id,
+                    intitule=nettoyer_html(r.intitule),
+                    entreprise=r.entreprise,
+                    commune=r.commune,
+                    description=extraire(description, mots),
+                    url=r.url,
+                )
             )
-            for numero, r in enumerate(resultats, 1)
-        ]
+            if len(sources) == maximum:
+                break
+        return sources
 
     def _descriptions(self, resultats: Sequence[Resultat]) -> dict[int, str | None]:
         if not resultats:
@@ -162,8 +246,8 @@ class AssistantRAG:
             )
             return {int(i): description for i, description in curseur.fetchall()}
 
-    def repondre(self, question: str, contraintes: Contraintes | None = None) -> Reponse:
-        return self._rediger(question, self.recuperer(question, contraintes))
+    def repondre(self, question: str) -> Reponse:
+        return self._rediger(question, self.recuperer(question))
 
     def repondre_contenant(self, question: str, terme: str) -> Reponse:
         """Répond à partir des offres qui contiennent `terme`, cherchées dans toute la base.
@@ -173,7 +257,8 @@ class AssistantRAG:
         la base, et elle est complète même si le modèle n'en lit qu'une partie.
         """
         trouvees = self.moteur.recherche_mots_cles(terme, k=None)
-        reponse = self._rediger(question, self._en_sources(trouvees[:MAX_OFFRES_FILTREES]))
+        sources = self._en_sources(trouvees, [terme], MAX_OFFRES_FILTREES)
+        reponse = self._rediger(question, sources)
         return replace(reponse, trouvees=tuple(trouvees))
 
     def _rediger(self, question: str, sources: list[Source]) -> Reponse:
