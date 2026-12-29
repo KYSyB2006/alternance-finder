@@ -135,7 +135,7 @@ filtres passés »).
 
 ## État
 
-626 tests unitaires + 17 d'intégration, 97 % de couverture
+628 tests unitaires + 18 d'intégration, 97 % de couverture
 (`pytest -m "not integration" --cov=src`, mesure verifiee et non plus affirmee —
 la CI l'echoue desormais sous 95 %). **Ce compte se périme à chaque chantier** :
 il a été écrit 520, puis 560, et valait 593 au moment où on l'a recompté. Le
@@ -381,6 +381,9 @@ aucun nouveau chemin d'ajustement.
 - **`fiable` ne veut pas dire « vrai »** : les offres citées existent, rien de plus.
   Une réponse « [1] Je ne trouve pas… », obtenue d'un vrai modèle, passait pour
   fiable ; corrigé et testé.
+- **`--contient MOT` pour les questions exhaustives** : la liste vient de S0 sans limite
+  (`recherche_mots_cles(k=None)`), pas du modèle, qui n'en lit que 12
+  (`MAX_OFFRES_FILTREES`). Mot exact : « SQL » ne trouve pas « PostgreSQL ».
 - **Modèle par défaut choisi sur cinq questions** et le corpus de démonstration :
   un essai, pas une évaluation. Ne pas en tirer de pourcentage.
 - Le RAG n'est pas branché sur l'API ni sur l'interface web.

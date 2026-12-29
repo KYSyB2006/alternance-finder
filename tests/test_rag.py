@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from generation.llm import ClientOllama, ModeleIndisponible
 from generation.rag import (
     LONGUEUR_DESCRIPTION,
+    MAX_OFFRES_FILTREES,
     SANS_REPONSE,
     AssistantRAG,
     Source,
@@ -28,6 +29,9 @@ class FauxMoteur:
         self.connexion = self
 
     def recherche_hybride(self, requete, contraintes, k):
+        return self.resultats[:k]
+
+    def recherche_mots_cles(self, requete, k):
         return self.resultats[:k]
 
     def cursor(self):
@@ -112,6 +116,22 @@ def test_fiabilite(texte, fiable):
 def test_sans_offre_le_modele_n_est_pas_appele():
     a = assistant("inventé", vide=True)
     assert a.repondre("SQL ?").texte == SANS_REPONSE
+    assert a.modele.appels == []
+
+
+def test_filtre_sur_un_mot_garde_toutes_les_offres():
+    total = MAX_OFFRES_FILTREES + 3
+    resultats = [Resultat(i, f"Offre {i}", None, None, 1.0, i) for i in range(1, total + 1)]
+    moteur = FauxMoteur(resultats, {i: "SQL" for i in range(1, total + 1)})
+    reponse = AssistantRAG(moteur, FauxModele("Oui [1].")).repondre_contenant("Résume", "SQL")
+    assert len(reponse.trouvees) == total
+    assert len(reponse.sources) == MAX_OFFRES_FILTREES
+
+
+def test_filtre_sans_resultat_n_appelle_pas_le_modele():
+    a = assistant("inventé", vide=True)
+    reponse = a.repondre_contenant("Résume", "COBOL")
+    assert reponse.abstention and reponse.trouvees == ()
     assert a.modele.appels == []
 
 

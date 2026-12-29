@@ -4,6 +4,12 @@
     python scripts/questionner.py "Quelles offres demandent du SQL ?"
     python scripts/questionner.py "Quelles offres demandent du SQL ?" --voir-prompt
 
+    python scripts/questionner.py "Résume ces offres" --contient SQL
+
+`--contient` cherche un mot dans toute la base, au lieu des offres les plus
+proches : à utiliser dès qu'on veut toutes les offres. La recherche porte sur le
+mot exact, donc « SQL » ne trouve pas « PostgreSQL ».
+
 `--voir-prompt` affiche ce que le modèle recevrait, sans l'appeler : utile pour
 savoir si une mauvaise réponse vient de la recherche ou du modèle.
 
@@ -36,8 +42,11 @@ def main() -> int:
     )
     parser.add_argument("question")
     parser.add_argument("-k", type=int, default=5, help="nombre d'offres données au modèle")
+    parser.add_argument("--contient", metavar="MOT", help="toutes les offres contenant ce mot")
     parser.add_argument("--voir-prompt", action="store_true", dest="voir_prompt")
     args = parser.parse_args()
+    if args.contient and args.voir_prompt:
+        parser.error("--voir-prompt ne s'utilise pas avec --contient")
     charger_env(RACINE / ".env")
 
     import psycopg
@@ -64,7 +73,10 @@ def main() -> int:
             return 0
 
         try:
-            reponse = assistant.repondre(args.question)
+            if args.contient:
+                reponse = assistant.repondre_contenant(args.question, args.contient)
+            else:
+                reponse = assistant.repondre(args.question)
         except ModeleIndisponible as erreur:
             print(erreur, file=sys.stderr)
             return 1
@@ -73,6 +85,12 @@ def main() -> int:
     for s in reponse.sources:
         if s.numero in reponse.citees:
             print(f"  [{s.numero}] {s.intitule} · {s.entreprise or '?'} {s.url or ''}")
+    if args.contient:
+        print(f"\n{len(reponse.trouvees)} offre(s) contiennent « {args.contient} » :")
+        for r in reponse.trouvees:
+            print(f"  - {r.intitule} · {r.entreprise or '?'} {r.url or ''}")
+        if len(reponse.trouvees) > len(reponse.sources):
+            print(f"Le modèle n'a lu que les {len(reponse.sources)} premières.")
     if not reponse.fiable:
         print("\nAttention : source inventée ou absente, réponse à vérifier.")
     return 0

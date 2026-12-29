@@ -252,6 +252,20 @@ def test_recherche_mots_cles_sans_correspondance(base_vierge):
     assert MoteurRecherche(base_vierge).recherche_mots_cles("astronaute", k=5) == []
 
 
+def test_recherche_mots_cles_sans_limite(base_vierge):
+    """`k=None` doit tout renvoyer, et « SQL » ne pas confondre avec « PostgreSQL »."""
+    offres = [
+        Offre(source_id=f"S{i}", intitule=f"Poste {i}", description="Maîtrise de SQL.")
+        for i in range(12)
+    ]
+    offres.append(Offre(source_id="P", intitule="Autre poste", description="PostgreSQL."))
+    DepotOffres(base_vierge).enregistrer(offres)
+
+    moteur = MoteurRecherche(base_vierge)
+    assert len(moteur.recherche_mots_cles("SQL", k=5)) == 5
+    assert len(moteur.recherche_mots_cles("sql", k=None)) == 12
+
+
 def test_recherche_hybride_applique_les_filtres(base_vierge):
     depot = DepotOffres(base_vierge)
     depot.enregistrer(offres_test())

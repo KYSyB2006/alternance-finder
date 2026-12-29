@@ -200,7 +200,7 @@ class MoteurRecherche:
 
     # ── S0 : référence par mots-clés ─────────────────────────────────────────
 
-    def recherche_mots_cles(self, requete: str, k: int = 10) -> list[Resultat]:
+    def recherche_mots_cles(self, requete: str, k: int | None = 10) -> list[Resultat]:
         """Recherche plein texte française.
 
         `plainto_tsquery` interprète la saisie comme une conjonction de termes,
@@ -208,6 +208,9 @@ class MoteurRecherche:
         Une offre qui ne contient aucun des mots ne remonte pas du tout — c'est
         exactement la limite que le sémantique doit dépasser, et il faut donc
         la laisser s'exprimer plutôt que de l'atténuer.
+
+        `k=None` renvoie toutes les offres trouvées : PostgreSQL lit `LIMIT NULL`
+        comme une absence de limite.
         """
         if not requete.strip():
             return []

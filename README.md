@@ -238,6 +238,7 @@ est la pertinence.
 ollama pull gemma3:4b                # une fois, après avoir installé https://ollama.com
 python scripts/questionner.py "Quelles offres demandent du SQL ?"
 python scripts/questionner.py "Quelles offres demandent du SQL ?" --voir-prompt
+python scripts/questionner.py "Résume ces offres" --contient SQL
 ```
 
 Le moteur retrouve les offres les plus proches (5 par défaut, `-k` pour changer), leur description
@@ -248,8 +249,9 @@ mauvaise réponse vient de la recherche ou du modèle.
 **Limites.**
 
 - La vérification porte sur l'existence des offres citées, pas sur la fidélité de la phrase.
-- Le modèle ne voit que `k` offres : une question de comptage (« combien d'offres… ») peut donc
-  recevoir une réponse incomplète.
+- Le modèle ne voit que `k` offres. Pour toutes les obtenir, `--contient` cherche un mot dans la base
+  entière : la liste affichée est complète, même si le modèle n'en lit que 12.
+- `--contient` cherche le mot exact : « SQL » ne trouve pas « PostgreSQL ».
 - Aucune évaluation chiffrée à ce stade : seulement un essai sur cinq questions et le corpus de
   démonstration. `gemma3:4b` y a répondu correctement ; `qwen2.5:3b` ne trouvait pas une offre
   demandant SQL pourtant présente dans son prompt.
@@ -354,8 +356,8 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 626 tests, sans base ni modèle — quelques secondes
-pytest -m integration            # 17 de plus, avec base — voir plus bas
+pytest -m "not integration"      # 628 tests, sans base ni modèle — quelques secondes
+pytest -m integration            # 18 de plus, avec base — voir plus bas
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe

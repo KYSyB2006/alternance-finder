@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from collecte.normalisation import nettoyer_html
 from recherche.filtres import Contraintes
@@ -27,6 +27,10 @@ from .llm import Message, ModeleLangage
 # Même limite que `Offre.texte_a_encoder` : le modèle lit la partie de l'offre
 # qui a servi à la retrouver.
 LONGUEUR_DESCRIPTION = 1500
+
+# Nombre maximal d'offres écrites dans le prompt quand on filtre sur un mot :
+# au-delà, il risquerait de dépasser la fenêtre du modèle (`num_ctx`).
+MAX_OFFRES_FILTREES = 12
 
 SANS_REPONSE = "Je ne trouve pas cette information dans les offres."
 
@@ -59,6 +63,9 @@ class Reponse:
     sources: tuple[Source, ...]
     citees: tuple[int, ...] = ()
     inconnues: tuple[int, ...] = ()
+    # Toutes les offres qui contiennent le mot demandé, y compris celles que le
+    # modèle n'a pas lues. Vide sans filtre.
+    trouvees: tuple[Resultat, ...] = ()
 
     @property
     def abstention(self) -> bool:
@@ -126,7 +133,11 @@ class AssistantRAG:
         Le moteur ne renvoie pas la description, inutile à l'affichage d'une
         liste. Le modèle en a besoin : c'est là que sont les compétences.
         """
-        resultats = self.moteur.recherche_hybride(question, contraintes or Contraintes(), self.k)
+        return self._en_sources(
+            self.moteur.recherche_hybride(question, contraintes or Contraintes(), self.k)
+        )
+
+    def _en_sources(self, resultats: Sequence[Resultat]) -> list[Source]:
         descriptions = self._descriptions(resultats)
         return [
             Source(
@@ -152,7 +163,20 @@ class AssistantRAG:
             return {int(i): description for i, description in curseur.fetchall()}
 
     def repondre(self, question: str, contraintes: Contraintes | None = None) -> Reponse:
-        sources = self.recuperer(question, contraintes)
+        return self._rediger(question, self.recuperer(question, contraintes))
+
+    def repondre_contenant(self, question: str, terme: str) -> Reponse:
+        """Répond à partir des offres qui contiennent `terme`, cherchées dans toute la base.
+
+        Pour « quelles offres demandent SQL ? », les k plus proches ne suffisent
+        pas : il en manquerait sans que rien ne le signale. Ici la liste vient de
+        la base, et elle est complète même si le modèle n'en lit qu'une partie.
+        """
+        trouvees = self.moteur.recherche_mots_cles(terme, k=None)
+        reponse = self._rediger(question, self._en_sources(trouvees[:MAX_OFFRES_FILTREES]))
+        return replace(reponse, trouvees=tuple(trouvees))
+
+    def _rediger(self, question: str, sources: list[Source]) -> Reponse:
         # Sans offre, le modèle n'aurait que sa mémoire pour répondre : on
         # s'abstient sans l'appeler.
         if not sources:
