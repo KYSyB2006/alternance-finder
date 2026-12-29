@@ -7,7 +7,7 @@ qu'à la conformité n'aurait pas été fait : il aurait été rédigé.
 
 | # | Critère | État |
 |---|---|---|
-| 1 | Collecte planifiée, sans intervention manuelle | **Non atteint** — code présent, ordonnancement absent |
+| 1 | Collecte planifiée, sans intervention manuelle | Atteint **côté code** — reste à enregistrer la tâche sur le poste |
 | 2 | Déduplication couverte par des tests, cas limites compris | Atteint |
 | 3 | Requête classée en moins d'une seconde | Atteint **sous condition** — voir la limite mesurée |
 | 4 | Jeu annoté d'au moins 200 couples | **Non atteint** — dispositif prêt, annotation à faire |
@@ -18,8 +18,39 @@ qu'à la conformité n'aurait pas été fait : il aurait été rédigé.
 
 Quatre critères sur huit sont pleinement atteints. Deux dépendent d'un travail
 d'annotation qui ne peut pas être automatisé — c'est le propos même du jeu de
-référence. Un dépend d'un ordonnanceur. Un est conditionné à la taille du
-corpus.
+référence. Un est conditionné à la taille du corpus. Le premier ne dépend plus
+que d'une commande à exécuter une fois sur le poste.
+
+---
+
+## 1 — Ce qui manquait n'était pas la tâche planifiée
+
+Le script d'enregistrement existait déjà. Ce qui empêchait de parler de collecte
+« sans intervention manuelle », c'est ce que trois exécutions ont montré :
+
+- **Un cycle entièrement en échec renvoyait 0.** Un ordonnanceur ne lit que le
+  code de sortie : une veille morte — identifiants expirés, quota, réseau —
+  serait restée verte indéfiniment. `veiller.py` renvoie maintenant 1 quand
+  aucune tentative requête×source n'aboutit, et 0 sur un échec partiel.
+- **La chaîne s'arrêtait à la collecte.** Les offres ramenées chaque nuit
+  n'étaient jamais encodées, donc invisibles à la recherche sémantique.
+  `--indexer` enchaîne l'encodage dans le même processus, pour que le journal
+  en garde trace.
+- **L'espace vectoriel dérivait à chaque ajout d'offres.** L'encodeur TF-IDF
+  était réajusté par trois scripts différents, dont deux sur les seules offres
+  restant à encoder. Un réajustement définit une autre base : mesuré sur le
+  corpus de démonstration, cosinus **−0,14** entre l'ancien et le nouveau
+  vecteur d'une même offre après un élargissement de 9 %, et un premier écran
+  de résultats entièrement différent. Sans correction, automatiser la collecte
+  aurait dégradé le produit chaque nuit au lieu de l'enrichir.
+
+Vérifié après correction : indexation d'un corpus, ajout de 60 offres,
+réindexation, service redémarré — **écart de score nul** sur les offres
+communes aux deux relevés.
+
+Ce qui reste manuel : exécuter `enregistrer_veille.ps1` une fois, sur le poste
+où la veille doit tourner. Enregistrer une tâche planifiée à la place de
+quelqu'un, sur sa machine, n'est pas quelque chose qu'un dépôt peut faire.
 
 ---
 

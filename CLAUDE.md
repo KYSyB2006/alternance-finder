@@ -67,8 +67,59 @@ Cette propriété fait que l'agrégation multi-plateformes fonctionne sans rien 
 **Deux dialectes vectoriels** : pgvector (`vector(384)`, HNSW, `<=>`) et repli
 `double precision[]` (produit scalaire par `unnest(a,b)`), unifiés par
 `src/stockage_vectoriel.py`. Les vecteurs étant normalisés, cosinus = produit
-scalaire, donc les deux dialectes doivent produire **des scores identiques**. Ne pas
-indexer les vecteurs dégénérés (nuls) : pgvector renvoie NaN, le repli renvoie 1.0.
+scalaire, donc les deux dialectes doivent produire des scores **identiques à la
+précision de stockage près, et le même ordre**. Pas « identiques » tout court : la
+formulation d'origine était fausse et masquait un vrai défaut. pgvector range la
+colonne en `float4`, le repli en `float8` ; sur 384 composantes l'écart atteint
+~10⁻⁷, ce qui suffit à faire permuter deux offres quasi ex æquo — constaté en
+interrogeant les deux bases sur la même requête. D'où `ordonner_deterministe` dans
+`moteur.py`, qui tient pour égales deux distances séparées de moins de `1e-6` et
+départage par identifiant. Ce départage est en Python et **pas** dans le `ORDER BY` :
+mesuré, `ORDER BY distance, id` prive pgvector de son index HNSW (le plan passe de
+`Index Scan` à un tri complet, 1,8 ms constants → 5,4 ms sur 6 000 offres).
+Limite résiduelle assumée : un écart *réel* voisin de `1e-6` peut encore tomber
+d'un côté du seuil dans un dialecte et de l'autre dans le second. Le bruit mesuré
+étant descendu à 1,3·10⁻⁷, la fenêtre est étroite, mais elle n'est pas nulle.
+Ne pas indexer les vecteurs dégénérés (nuls) : pgvector renvoie NaN, le repli
+renvoie 1.0.
+
+**Un seul encodeur, ajusté une fois et conservé** : `EncodeurTfidf` dépend du
+corpus vu — vocabulaire, et surtout base produite par la SVD tronquée, dont
+même le signe des axes n'est pas fixé. Deux ajustements sur des corpus
+différents ne définissent donc pas le même espace, et les vecteurs déjà en base
+n'y veulent plus rien dire. Rien ne le signale : les scores restent plausibles.
+Mesuré sur le corpus de démonstration, après un élargissement de 9 % : cosinus
+**−0,14** entre l'ancien et le nouveau vecteur d'une même offre, premier écran
+de résultats entièrement différent. L'encodeur est donc écrit dans
+`data/encodeur.joblib` (`src/indexation/persistance.py`) et **rechargé**, jamais
+réajusté implicitement. `indexer.py --reajuster` est la seule voie, et elle
+efface tous les vecteurs pour tout réencoder. Trois scripts construisaient
+chacun le leur — `indexer.py`, `servir.py`, `corpus_demo.py` — et deux
+l'ajustaient sur les seules offres *sans vecteur*, c'est-à-dire sur une poignée
+de textes dès la deuxième indexation. Tout passe maintenant par
+`indexer.indexer_offres`. Ne pas rétablir un ajustement local « pour aller plus
+vite » : c'est le défaut qui a rendu la démonstration fausse sans jamais lever
+d'erreur.
+
+Conserver l'encodeur crée le défaut symétrique, et il a fallu le corriger
+ensuite : un fichier qui ne sait pas d'où il vient est rechargé devant
+n'importe quel corpus. Passer de la démonstration — offres fictives — aux
+vraies offres encodait donc les secondes avec le vocabulaire des premières.
+La signature porte maintenant `base` (nom de la base) et `ajuste_sur` (nombre
+de textes vus) : base différente → refus et réajustement ; corpus au moins
+deux fois plus grand ou plus petit → avertissement, sans réajustement
+d'autorité, puisque réajuster invalide tous les vecteurs stockés. Et
+`corpus_demo.py --vider` efface l'encodeur avec le corpus qu'il tronque.
+
+**Quatre** points d'entrée construisaient un encodeur, pas trois : `rechercher.py`
+avait été manqué au premier passage, et il ajustait le sien — donc encodait la
+requête de la ligne de commande dans un autre espace que les vecteurs stockés,
+dès que le corpus avait bougé. Tout passe désormais par
+`indexer.obtenir_encodeur`, seule fonction qui construit ou recharge un
+encodeur. Y ajouter un cinquième chemin d'ajustement rouvre le défaut.
+`_corpus_complet` trie par `id` avant son `LIMIT` : sans `ORDER BY`, PostgreSQL
+n'est pas tenu de rendre le même sous-ensemble d'une exécution à l'autre, et
+passé 5 000 offres deux ajustements auraient vu deux corpus différents.
 
 **Annotation à l'aveugle** : fusion, mélange et graine dérivée de la requête, le tout
 **côté serveur**. La provenance ne part jamais dans le navigateur. Graine par SHA-256,
@@ -84,8 +135,12 @@ filtres passés »).
 
 ## État
 
-560 tests, 97 % de couverture (`pytest -m "not integration" --cov=src`, mesure
-verifiee et non plus affirmee — la CI l'echoue desormais sous 95 %). CI verte
+608 tests unitaires + 16 d'intégration, 97 % de couverture
+(`pytest -m "not integration" --cov=src`, mesure verifiee et non plus affirmee —
+la CI l'echoue desormais sous 95 %). **Ce compte se périme à chaque chantier** :
+il a été écrit 520, puis 560, et valait 593 au moment où on l'a recompté. Le
+recompter (`pytest --collect-only -v | grep -c ::`) avant de le citer, ici comme
+dans le README. CI verte
 (`.github/workflows/tests.yml`, quatre
 travaux : unitaires sur 3.11/3.12/3.13, intégration sur les deux dialectes, qualité
 ruff, migrations). Audit des critères d'acceptation dans `docs/ACCEPTATION.md` :
@@ -230,7 +285,94 @@ verts. `scikit-learn` n'était pas installé dans l'environnement d'exécution d
 session ; installé pour lever le seul échec restant (`test_moteur_accepte_un_encodeur_ajuste`),
 qui n'était pas un défaut du projet.
 
+## Chantier terminé : déploiement, et vérification complète du dépôt
+
+Entre-temps et hors des notes ci-dessus, le dépôt a reçu : `LICENSE` (MIT, au nom de
+Belva Samyra Yonta Kenne), `Dockerfile` + `render.yaml` pour une démonstration
+publique sur Render, un compteur d'avancement de l'annotation, des captures d'écran
+dans le README, et `--log-fichier` sur la veille. **L'arbre de travail est propre :
+tout est commité**, contrairement à ce que disait la note « Rien n'a été commité »
+plus haut, qui décrivait un instantané depuis dépassé.
+
+Vérification menée en exécutant, pas en relisant — `pytest` unitaire (593, verts),
+intégration sur les deux dialectes (16 verts / 15 verts + 1 ignoré), `ruff check` et
+`ruff format --check` verts, et le produit interrogé en direct (`demo.py`, `servir.py`,
+`/sante` → corpus 214 et index vectoriel actif, `/recherche` et `/comparer` qui
+répondent, URL de candidature présente sur une partie des résultats seulement, comme
+prévu). Trois défauts trouvés, tous corrigés :
+
+- **`.dockerignore` était absent alors que le `Dockerfile` fait `COPY . .`.** Un
+  `docker build` lancé sur le poste local embarquait donc `.env` — les vrais
+  identifiants France Travail — dans une couche de l'image, et supprimer le fichier
+  dans une couche ultérieure ne l'aurait pas effacé : les couches précédentes le
+  conservent, exactement comme l'historique git. Render n'était pas exposé (il
+  construit depuis le dépôt, où `.env` n'a jamais été commité — revérifié sur tout
+  l'historique). Deux pièges de syntaxe à retenir, expliqués dans le fichier : Docker
+  ne lit pas `.gitignore`, et ses motifs sont ancrés à la racine du contexte, donc
+  `__pycache__` seul ne couvre pas `src/__pycache__` — d'où les préfixes `**/`.
+- **Le compte de tests avait de nouveau dérivé** (560 affiché, 593 réel). Corrigé dans
+  le README, et la section « État » porte maintenant la consigne de le recompter
+  plutôt que de le recopier — c'est la troisième fois que ce chiffre se périme.
+- **Le README renvoyait à `compose.yml`**, le fichier s'appelle `docker-compose.yml`.
+
+## Chantier terminé : inspection de fond
+
+Passe sur ce que les chantiers précédents n'avaient pas exercé — SQL, invariants,
+CI, interface. Tiennent, vérifiés en exécutant : la déduplication (même empreinte
+malgré casse, espaces et accents), l'aveugle de l'annotation (charge utile réelle
+de `/annotation/lot` inspectée : aucune provenance, ordre stable par requête), le
+SQL (tout le chemin de requête paramétré ; seules les scripts d'administration
+interpolent, sur des constantes), les quatre travaux de CI, les deux pages
+statiques (aucun ID dupliqué, aucune référence JS orpheline). Trois défauts
+corrigés :
+
+- **Les deux dialectes ne rendaient pas le même ordre.** Détail dans l'invariant
+  plus haut. Cause : `.6f` dans `stockage_vectoriel.parametre`, plus le `float4`
+  de pgvector. Effet mesuré avant/après sur les mêmes requêtes : écart de score
+  6,5·10⁻⁷ et 2 ordres sur 3 divergents → 1,3·10⁻⁷ et 3 ordres sur 3 identiques.
+  **Le premier correctif était faux** : le départage quantifiait (`round(d/1e-6)`),
+  ce qui sépare deux valeurs proches dès qu'elles encadrent une frontière de
+  palier. Le test écrit en même temps l'a attrapé — c'est le seul motif pour
+  lequel il a échoué. Remplacé par un groupement par proximité.
+- **La docstring de `/comparer`** décrivait un mélange « côté client », la
+  conception abandonnée justement parce qu'elle laisse la provenance lisible dans
+  l'inspecteur réseau. Le code était juste, le commentaire trompeur.
+- **`.env.example` déclarait `LLM_API_KEY`**, lue par aucune ligne : l'agent de
+  qualification décide sur des règles et un score, sans service externe.
+
+## Chantier terminé : ordonnancement de la collecte (critère 1)
+
+Le script `scripts/enregistrer_veille.ps1` existait déjà. Le problème n'était pas
+d'écrire la tâche planifiée mais de rendre le cycle **utilisable sans
+surveillance**, ce que l'exécution a démenti trois fois :
+
+- **Un cycle entièrement en échec renvoyait 0.** Identifiants expirés, quota
+  dépassé, réseau coupé : le script journalisait chaque échec, affichait
+  « 0 offre neuve », et sortait en succès. Le Planificateur n'affiche que le code
+  de sortie — une veille morte serait restée verte indéfiniment. `veiller.py`
+  renvoie maintenant 1 quand *aucune* des tentatives requête×source n'aboutit.
+  Un échec partiel reste un succès : les quotas et coupures ponctuelles sont le
+  régime normal de ces API, et alerter dessus rendrait l'alerte inaudible.
+- **La chaîne s'arrêtait à la collecte.** La tâche ne lançait que `veiller.py`,
+  qui concluait « Indexer ensuite : … ». Les offres collectées chaque nuit
+  n'obtenaient donc jamais de vecteur : visibles en S0 (`recherche_tsv` est une
+  colonne générée), invisibles en S1 et S2. D'où `--indexer`, dans le même
+  processus — un sous-processus aurait écrit sur le vrai descripteur de fichier
+  et contourné le `Tee`, donc laissé le journal muet.
+- **L'espace vectoriel dérivait à chaque ajout.** Détail dans l'invariant plus
+  haut ; c'est le défaut le plus grave des trois, et il précédait ce chantier.
+  Sans lui, automatiser la collecte aurait *dégradé* le produit chaque nuit.
+
+Vérifié en exécutant, pas en relisant : les quatre scénarios de sortie
+(simulation → 0, aucune source → 1, panne totale → 1, cycle normal → 0), et la
+stabilité de bout en bout — indexation jour 1, ajout de 60 offres, réindexation
+jour 2, service redémarré : **écart de score nul** sur les offres communes, là
+où la même expérience donnait un classement entièrement différent avant.
+
 ## Chantiers à elle, hors code
 
-Identifiants France Travail, ordonnancement de la collecte (critère d'acceptation 1),
-200 couples annotés à la main (critères 4 et 5), LICENSE éventuelle.
+200 couples annotés à la main (critères 4 et 5) — le seul travail que rien ne
+peut faire à sa place, puisque c'est le jeu de référence. Identifiants France
+Travail : fait. LICENSE : fait (MIT). Ordonnancement : le code est prêt et
+vérifié, reste à **exécuter** `enregistrer_veille.ps1` sur son poste, ce qui
+demande une session Windows.

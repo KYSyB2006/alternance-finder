@@ -196,10 +196,17 @@ def comparer(
     departements: str | None = Query(None),
     moteur: MoteurRecherche = Depends(obtenir_moteur),
 ) -> dict[str, Any]:
-    """Renvoie les résultats de tous les systèmes disponibles.
+    """Renvoie les résultats de tous les systèmes disponibles, provenance comprise.
 
-    Sert à l'annotation du jalon J11 : les listes seront fusionnées et
-    mélangées côté client pour masquer la provenance au moment du jugement.
+    Point d'entrée de la **comparaison**, pas de l'annotation : ici la
+    provenance est l'information utile, et la réponse la donne explicitement
+    (`{"systemes": {"S0": …, "S1": …}}`).
+
+    À ne pas confondre avec `/annotation/lot`, qui sert le jugement à l'aveugle
+    et où la fusion, le dédoublonnage et le mélange se font **côté serveur**.
+    Cette docstring a décrit un temps un mélange « côté client » : c'est la
+    conception qui a été abandonnée, précisément parce qu'un mélange côté
+    navigateur laisse la provenance lisible dans l'inspecteur réseau.
     """
     contraintes = Contraintes(
         alternance_uniquement=alternance_uniquement,

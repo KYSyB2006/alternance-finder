@@ -12,6 +12,12 @@ Thumbs.db
 # Cache de reponses API : volumineux, regenerable
 data/cache/*.json
 
+# Encodeur ajuste : artefact reconstructible (python scripts/indexer.py), lie a
+# une version de scikit-learn et au corpus local. Le versionner ferait entrer un
+# binaire dans l'historique et laisserait croire qu'il fait autorite.
+data/encodeur.joblib
+data/encodeur.joblib.partiel
+
 # Les annotations sont versionnees : ce sont les donnees du projet
 !data/annotations/*.csv
 

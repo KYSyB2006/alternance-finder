@@ -179,7 +179,20 @@ de ce qu'on obtiendrait sur France Travail.
 
 ```bash
 python scripts/indexer.py            # encode les offres sans vecteur, reprend où il s'arrête
+python scripts/indexer.py --reajuster  # réajuste l'encodeur et réencode TOUT le corpus
 ```
+
+L'encodeur TF-IDF est **ajusté une fois, puis conservé** dans `data/encodeur.joblib`. Ce n'est pas
+une optimisation : son vocabulaire et la base produite par la SVD dépendent des textes vus, donc
+un réajustement définit un autre espace vectoriel dans lequel les vecteurs déjà stockés ne veulent
+plus rien dire. Rien ne le signalerait — les scores resteraient plausibles. `--reajuster` est la
+seule façon de le refaire, et elle réencode tout le corpus pour cette raison. Le fichier est un
+artefact reconstructible, ignoré par git.
+
+Il est aussi rattaché au corpus qui l'a produit : changer de base le fait refuser et réajuster
+— sinon, passer de la démonstration aux offres réelles encoderait les secondes avec le
+vocabulaire des premières. Et si le corpus double, un avertissement invite à réajuster, sans le
+faire d'autorité.
 
 ## Interface web
 
@@ -316,7 +329,8 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 560 tests, sans base ni modèle — quelques secondes
+pytest -m "not integration"      # 608 tests, sans base ni modèle — quelques secondes
+pytest -m integration            # 16 de plus, avec base — voir plus bas
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe
@@ -331,7 +345,8 @@ python scripts/base_ephemere.py --sans-pgvector -- pytest -m integration
 
 `base_ephemere.py` démarre un PostgreSQL temporaire (`pip install pgserver`, sans droits
 administrateur) et l'efface ensuite. Il ne remplace pas la base du projet, qui reste celle de
-`compose.yml` ; il sert à ce que les tests d'intégration restent lançables sans installation.
+`docker-compose.yml` ; il sert à ce que les tests d'intégration restent lançables sans
+installation.
 
 L'option `--sans-pgvector` est la plus utile : elle reproduit une base où l'extension ne peut pas
 être installée, donc le **chemin de repli** — exactement la configuration où le défaut passé était
@@ -405,9 +420,10 @@ L'API impose un quota : on ne peut pas tout explorer. L'agent choisit, à chaque
 requêtes lancer.
 
 ```bash
-python scripts/veiller.py --budget 5             # affiche le plan, ne consomme rien
-python scripts/veiller.py --budget 5 --lancer    # collecte réellement
-python scripts/veiller.py --historique           # ce qu'il a appris
+python scripts/veiller.py --budget 5                     # affiche le plan, ne consomme rien
+python scripts/veiller.py --budget 5 --lancer            # collecte réellement
+python scripts/veiller.py --budget 5 --lancer --indexer  # collecte puis encode
+python scripts/veiller.py --historique                   # ce qu'il a appris
 ```
 
 Sans `--lancer`, rien n'est appelé : un quota dépensé ne se récupère pas, mieux vaut voir ce que
@@ -420,8 +436,19 @@ une tâche planifiée qui ne conserve pas la sortie console (Windows Task Schedu
 perd tout en silence.
 
 ```bash
-python scripts/veiller.py --budget 5 --lancer --log-fichier logs/veille.log
+python scripts/veiller.py --budget 5 --lancer --indexer --log-fichier logs/veille.log
 ```
+
+Deux comportements existent pour cet usage précis, et pas pour l'usage interactif :
+
+- **`--indexer`** encode les offres neuves dans la foulée. Sans lui, une collecte automatisée
+  reste sans effet visible : une offre sans vecteur est exclue de la recherche sémantique. Elle
+  remonterait en S0, dont la colonne `recherche_tsv` est générée par la base, mais pas en S1 ni
+  en S2 — c'est-à-dire pas là où se joue l'intérêt du projet.
+- **Un cycle dont aucun appel n'aboutit sort avec le code 1.** Un ordonnanceur ne lit que le code
+  de sortie ; renvoyer 0 après une panne totale — identifiants expirés, quota, réseau — revenait
+  à garantir qu'une veille morte ne serait jamais remarquée. Un échec *partiel* reste un succès :
+  les coupures ponctuelles sont le régime normal de ces API.
 
 Sous Windows, `scripts/enregistrer_veille.ps1` prépare une tâche planifiée quotidienne (action,
 déclencheur, dossier de travail, chemin du venv, journal dans `logs/veille.log`) — l'exécuter est
@@ -429,6 +456,14 @@ une action volontaire, à faire une fois sur le poste où la veille doit tourner
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\enregistrer_veille.ps1
+```
+
+Après le premier déclenchement, c'est le code de sortie qu'il faut regarder — pas seulement le
+journal :
+
+```powershell
+Start-ScheduledTask -TaskName "AlternanceFinder-Veille"
+(Get-ScheduledTaskInfo -TaskName "AlternanceFinder-Veille").LastTaskResult   # 0 = cycle réussi
 ```
 
 Trois règles, et la raison de chacune :
@@ -545,6 +580,11 @@ fictives, comme dans les captures d'écran ci-dessus) plutôt que de servir les 
 collectées, qui ne quittent jamais le poste local. Pour déployer : créer un compte Render, « New +
 → Blueprint », pointer vers ce dépôt. Le reste (variables `PG*`, extension `pgvector`) est
 préconfiguré dans `render.yaml`.
+
+Le `Dockerfile` fait `COPY . .`, ce qui embarquerait `.env` — donc de vrais identifiants France
+Travail — dans une couche de l'image si rien ne l'en empêchait. `.dockerignore` l'exclut, avec le
+reste de ce qui ne sert pas à l'exécution. Render n'était pas concerné (il construit depuis le
+dépôt git, où `.env` n'a jamais été commité) ; un `docker build` lancé en local, si.
 
 ## Licence
 

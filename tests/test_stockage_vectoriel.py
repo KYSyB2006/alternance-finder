@@ -145,7 +145,18 @@ def test_dialecte_pour_construit_depuis_la_connexion():
 
 
 def test_pgvector_attend_un_litteral_textuel():
-    assert PGVECTOR.parametre([0.5, -0.25]) == "[0.500000,-0.250000]"
+    assert PGVECTOR.parametre([0.5, -0.25]) == "[0.5,-0.25]"
+
+
+def test_pgvector_ne_perd_pas_de_precision():
+    """Le littéral doit se relire à l'identique.
+
+    L'ancienne écriture arrondissait chaque composante à 10⁻⁶, ce qui faisait
+    diverger les scores des deux dialectes assez pour permuter deux offres
+    quasi ex æquo. Une valeur à quinze décimales le montre.
+    """
+    valeur = 0.123456789012345
+    assert float(PGVECTOR.parametre([valeur]).strip("[]")) == valeur
 
 
 def test_repli_attend_une_liste_native():

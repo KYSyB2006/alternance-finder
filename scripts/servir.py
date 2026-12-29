@@ -24,6 +24,9 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE / "src"))
+sys.path.insert(0, str(RACINE / "scripts"))
+
+from indexer import obtenir_encodeur  # noqa: E402
 
 from collecte.depot import DepotOffres  # noqa: E402
 from config import charger_env, parametres_pg  # noqa: E402
@@ -48,46 +51,17 @@ def detecter_index_vectoriel(connexion) -> bool:
 
 
 def construire_encodeur(depot: DepotOffres, verbeux: bool = True):
-    """Modèle neuronal si installé, TF-IDF ajusté sur le corpus sinon."""
-    import os
+    """L'encodeur du projet, recharge tel quel — jamais reajuste ici.
 
-    try:
-        import sentence_transformers  # noqa: F401
+    Un reajustement definirait une autre base vectorielle, dans laquelle les
+    vecteurs deja stockes ne veulent plus rien dire. Tant que le corpus ne
+    bougeait pas, il retombait par chance sur la meme base et le defaut restait
+    invisible ; il apparait des que la veille ajoute des offres.
 
-        from indexation.encodeur import EncodeurTransformers
-
-        modele = os.environ.get("MODELE_ENCODAGE")
-        encodeur = EncodeurTransformers(modele) if modele else EncodeurTransformers()
-        if verbeux:
-            print(f"  encodeur : {encodeur.nom} (neuronal)")
-        return encodeur
-    except ImportError:
-        pass
-
-    try:
-        from indexation.encodeur_tfidf import EncodeurTfidf
-    except ImportError:
-        print("Aucun encodeur disponible : pip install -r requirements-ml.txt", file=sys.stderr)
-        return None
-
-    # L'encodeur TF-IDF doit voir le corpus : son vocabulaire en depend.
-    with depot.connexion.cursor() as curseur:
-        curseur.execute("SELECT intitule, description FROM offre LIMIT 5000")
-        lignes = curseur.fetchall()
-
-    from collecte.normalisation import Offre
-
-    corpus = [
-        Offre(source_id="", intitule=i or "", description=d).texte_a_encoder() for i, d in lignes
-    ]
-    encodeur = EncodeurTfidf(dimension=384).ajuster(corpus)
-    if verbeux:
-        print(f"  encodeur : {encodeur.nom}")
-        print(
-            f"  {JAUNE}repli lexical{FIN} — sentence-transformers absent, "
-            "la similarite reste lexicale"
-        )
-    return encodeur
+    La construction elle-meme vit dans `indexer.obtenir_encodeur`, en un seul
+    exemplaire pour les quatre points d'entree. Voir indexation.persistance.
+    """
+    return obtenir_encodeur(depot, verbeux=verbeux)
 
 
 def main() -> int:

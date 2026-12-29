@@ -17,6 +17,7 @@ from recherche.moteur import (  # noqa: E402
     MoteurRecherche,
     Resultat,
     filtrer_par_pertinence,
+    ordonner_deterministe,
     score_depuis_distance,
 )
 from stockage_vectoriel import DialecteVectoriel, ModeVectoriel  # noqa: E402
@@ -58,7 +59,7 @@ class FausseConnexion:
 
 
 def test_parametre_pgvector_est_un_litteral_textuel():
-    assert PGVECTOR.parametre([0.5, -0.25]) == "[0.500000,-0.250000]"
+    assert PGVECTOR.parametre([0.5, -0.25]) == "[0.5,-0.25]"
 
 
 def test_parametre_tableau_est_une_liste():
@@ -68,6 +69,32 @@ def test_parametre_tableau_est_une_liste():
 def test_parametre_vecteur_vide():
     assert PGVECTOR.parametre([]) == "[]"
     assert TABLEAU.parametre([]) == []
+
+
+# ── Départage déterministe entre les deux dialectes ──────────────────────────
+
+
+def test_deux_distances_quasi_egales_sont_departagees_par_id():
+    """Le cas réellement observé : le même couple, les deux bases, deux ordres.
+
+    Les distances viennent d'un vrai relevé — pgvector renvoyait 0,380134 et
+    0,380135 là où le repli renvoyait l'inverse. Sans départage, l'ordre suivait
+    ce bruit de représentation.
+    """
+    pgvector = [(105, "b", 0.3801341), (55, "a", 0.3801346)]
+    repli = [(55, "a", 0.3801344), (105, "b", 0.3801343)]
+    assert [ligne[0] for ligne in ordonner_deterministe(pgvector)] == [55, 105]
+    assert [ligne[0] for ligne in ordonner_deterministe(repli)] == [55, 105]
+
+
+def test_le_departage_ne_reordonne_pas_des_distances_distinctes():
+    """La tolérance doit rester très en dessous d'un écart de pertinence réel."""
+    lignes = [(9, "loin", 0.42), (1, "proche", 0.11)]
+    assert [ligne[0] for ligne in ordonner_deterministe(lignes)] == [1, 9]
+
+
+def test_le_departage_accepte_une_liste_vide():
+    assert ordonner_deterministe([]) == []
 
 
 def test_moteur_refuse_un_encodeur_non_ajuste():

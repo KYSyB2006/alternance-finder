@@ -98,9 +98,18 @@ class DialecteVectoriel:
 
         pgvector consomme un littéral textuel ; le tableau natif accepte
         directement une liste, que psycopg adapte en float8[].
+
+        `repr` et non `f"{x:.6f}"`, qui était écrit ici auparavant : arrondir
+        chaque composante à 10⁻⁶ — à l'écriture **comme** à l'interrogation —
+        faisait diverger les scores des deux dialectes d'environ 5·10⁻⁷, assez
+        pour que deux offres quasi ex æquo permutent d'un mode à l'autre. Le
+        gain de place était nul (pgvector reparse le texte de toute façon) et
+        la précision perdue, définitive. Il reste l'écart dû au stockage :
+        pgvector range la colonne en `float4`, le repli en `float8` — ~10⁻⁷,
+        irréductible, et c'est le départage de `moteur.py` qui le neutralise.
         """
         if self.natif:
-            return "[" + ",".join(f"{float(x):.6f}" for x in vecteur) + "]"
+            return "[" + ",".join(repr(float(x)) for x in vecteur) + "]"
         return [float(x) for x in vecteur]
 
     @property

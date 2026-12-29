@@ -26,10 +26,14 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE / "src"))
+sys.path.insert(0, str(RACINE / "scripts"))
+
+from indexer import indexer_offres  # noqa: E402
 
 from collecte.depot import DepotOffres  # noqa: E402
 from collecte.normalisation import dedupliquer, depuis_reponse_api  # noqa: E402
 from config import charger_env, parametres_pg  # noqa: E402
+from indexation.persistance import CHEMIN_DEFAUT as CHEMIN_ENCODEUR  # noqa: E402
 
 # (intitule, description, lieu, rome, contrat, entreprise)
 #
@@ -392,7 +396,15 @@ def main() -> int:
         if args.vider:
             with connexion.cursor() as curseur:
                 curseur.execute("TRUNCATE offre RESTART IDENTITY CASCADE")
-            print("Base videe.")
+            # L'encodeur conserve a ete ajuste sur le corpus qu'on vient
+            # d'effacer : le garder ferait encoder le nouveau corpus avec le
+            # vocabulaire de l'ancien, sans qu'aucune erreur ne le signale.
+            encodeur_conserve = RACINE / CHEMIN_ENCODEUR
+            if encodeur_conserve.exists():
+                encodeur_conserve.unlink()
+                print("Base videe, encodeur conserve efface avec elle.")
+            else:
+                print("Base videe.")
 
         offres, doublons = dedupliquer([depuis_reponse_api(b) for b in construire(args.volume)])
         resultat = depot.enregistrer(offres)
@@ -407,20 +419,16 @@ def main() -> int:
             print("\n  Encodage ignore. Lancer scripts/indexer.py pour le faire.")
             return 0
 
-        restant = depot.compter_sans_vecteur()
-        if not restant:
-            print("\n  Toutes les offres ont deja un vecteur.")
-            return 0
-
-        print(f"\n  Encodage de {restant} offre(s)...")
-        encodeur = _encodeur(depot, connexion)
-        if encodeur is None:
-            return 1
-
-        from indexation.indexeur import Indexeur
-
-        bilan = Indexeur(depot, encodeur, taille_lot=64).indexer()
-        print(f"  {bilan}")
+        # Passe par le meme chemin que scripts/indexer.py, et surtout par le
+        # meme encodeur conserve. Ce script construisait auparavant son propre
+        # encodeur TF-IDF, ajuste sur les seules offres a encoder et jete
+        # ensuite : les vecteurs du corpus de demonstration vivaient donc dans
+        # un espace que plus rien ne connaissait, et le service se reajustait
+        # de son cote sur un autre. Les scores etaient plausibles et faux.
+        print()
+        code = indexer_offres(depot, connexion)
+        if code != 0:
+            return code
 
     print("\n" + "=" * 52)
     print("Corpus pret. Essaie par exemple :\n")
@@ -429,35 +437,6 @@ def main() -> int:
     print("         --alternance --niveau-max 3 --departements 90,25")
     print("  python scripts/rechercher.py          # mode interactif")
     return 0
-
-
-def _encodeur(depot, connexion):
-    """Modèle neuronal si disponible, TF-IDF sinon."""
-    try:
-        import os
-
-        import sentence_transformers  # noqa: F401
-
-        from indexation.encodeur import EncodeurTransformers
-
-        modele = os.environ.get("MODELE_ENCODAGE")
-        encodeur = EncodeurTransformers(modele) if modele else EncodeurTransformers()
-        print("  encodeur : neuronal")
-        return encodeur
-    except ImportError:
-        pass
-
-    try:
-        from indexation.encodeur_tfidf import EncodeurTfidf
-    except ImportError:
-        print("  Aucun encodeur : pip install scikit-learn", file=sys.stderr)
-        return None
-
-    textes = [texte for _, texte in depot.sans_vecteur(limite=5000)]
-    print(
-        f"  encodeur : TF-IDF ajuste sur {len(textes)} textes (repli, sentence-transformers absent)"
-    )
-    return EncodeurTfidf(dimension=384).ajuster(textes)
 
 
 if __name__ == "__main__":
