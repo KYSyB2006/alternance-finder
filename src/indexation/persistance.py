@@ -191,6 +191,15 @@ def _alerter_si_derive(signature: dict[str, str], taille_corpus: int | None) -> 
     try:
         ajuste_sur = int(signature.get("ajuste_sur", ""))
     except (TypeError, ValueError):
+        # Fichier écrit avant que cette information existe. Se taire ici a
+        # laissé servir pendant des mois un encodeur ajusté sur 231 offres
+        # devant un corpus de 2 362.
+        if taille_corpus:
+            logger.warning(
+                "encodeur sans taille d'ajustement connue : impossible de savoir s'il "
+                "represente encore le corpus. Reajuster une fois : "
+                "python scripts/indexer.py --reajuster"
+            )
         return
 
     if not taille_corpus or not ajuste_sur:

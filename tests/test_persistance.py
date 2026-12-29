@@ -117,6 +117,15 @@ def test_corpus_beaucoup_plus_gros_alerte_sans_refuser(tmp_path, encodeur, caplo
     assert "--reajuster" in caplog.text
 
 
+def test_taille_d_ajustement_inconnue_alerte(tmp_path, encodeur, caplog):
+    chemin = enregistrer(encodeur, tmp_path / "e.joblib")
+
+    with caplog.at_level("WARNING"):
+        assert charger(chemin, taille_corpus=2362) is not None
+
+    assert "--reajuster" in caplog.text
+
+
 def test_corpus_stable_n_alerte_pas(tmp_path, encodeur, caplog):
     chemin = enregistrer(encodeur, tmp_path / "e.joblib", base="alternance", ajuste_sur=200)
 
