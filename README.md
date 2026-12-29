@@ -40,6 +40,8 @@ chiffrée face à une référence par mots-clés.
   le juge sache quel système a proposé quelle offre
 - **Deux agents** : veille adaptative pour choisir quelles requêtes de collecte lancer, et
   qualification (`retenue` / `écartée` / `à revoir`) pour filtrer les résultats
+- **Questions en langage naturel (RAG)** : un modèle de langage local répond à partir des offres
+  retrouvées et cite ses sources, en ligne de commande
 
 ---
 
@@ -230,6 +232,28 @@ L'interface indique combien de résultats ont été retenus sur combien de deman
 résultats coûte que coûte reviendrait à traiter le nombre comme l'objectif, alors que l'objectif
 est la pertinence.
 
+## Poser une question aux offres (RAG)
+
+```bash
+ollama pull gemma3:4b                # une fois, après avoir installé https://ollama.com
+python scripts/questionner.py "Quelles offres demandent du SQL ?"
+python scripts/questionner.py "Quelles offres demandent du SQL ?" --voir-prompt
+```
+
+Le moteur retrouve les offres les plus proches (5 par défaut, `-k` pour changer), leur description
+est écrite dans le prompt, et le modèle répond en citant leur numéro. Le modèle tourne en local :
+ni clé, ni compte. `--voir-prompt` montre ce qu'il reçoit sans l'appeler, pour savoir si une
+mauvaise réponse vient de la recherche ou du modèle.
+
+**Limites.**
+
+- La vérification porte sur l'existence des offres citées, pas sur la fidélité de la phrase.
+- Le modèle ne voit que `k` offres : une question de comptage (« combien d'offres… ») peut donc
+  recevoir une réponse incomplète.
+- Aucune évaluation chiffrée à ce stade : seulement un essai sur cinq questions et le corpus de
+  démonstration. `gemma3:4b` y a répondu correctement ; `qwen2.5:3b` ne trouvait pas une offre
+  demandant SQL pourtant présente dans son prompt.
+
 ## Annotation à l'aveugle
 
 `http://127.0.0.1:8000/annotation` — c'est ici que se construit la référence sur laquelle
@@ -312,6 +336,7 @@ poser un lien qui ne mènerait nulle part.
 src/collecte/     client API, normalisation, déduplication
 src/indexation/   encodage vectoriel, gestion de l'index
 src/recherche/    recherche sémantique, filtres, classement
+src/generation/   réponses rédigées à partir des offres (RAG), accès au modèle
 src/evaluation/   métriques de classement (precision@k, NDCG, MRR)
 src/api/          service HTTP et page de recherche
 src/agents/       agent de veille (collecte) et agent de qualification
@@ -329,8 +354,8 @@ l'autre chemin devient du code mort qui échoue à l'exécution — ce qui s'est
 ## Tests
 
 ```bash
-pytest -m "not integration"      # 608 tests, sans base ni modèle — quelques secondes
-pytest -m integration            # 16 de plus, avec base — voir plus bas
+pytest -m "not integration"      # 626 tests, sans base ni modèle — quelques secondes
+pytest -m integration            # 17 de plus, avec base — voir plus bas
 ```
 
 Les tests d'intégration ont besoin d'un vrai PostgreSQL. Une connexion simulée accepte n'importe

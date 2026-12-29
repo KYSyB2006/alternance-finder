@@ -135,7 +135,7 @@ filtres passés »).
 
 ## État
 
-608 tests unitaires + 16 d'intégration, 97 % de couverture
+626 tests unitaires + 17 d'intégration, 97 % de couverture
 (`pytest -m "not integration" --cov=src`, mesure verifiee et non plus affirmee —
 la CI l'echoue desormais sous 95 %). **Ce compte se périme à chaque chantier** :
 il a été écrit 520, puis 560, et valait 593 au moment où on l'a recompté. Le
@@ -368,6 +368,22 @@ Vérifié en exécutant, pas en relisant : les quatre scénarios de sortie
 stabilité de bout en bout — indexation jour 1, ajout de 60 offres, réindexation
 jour 2, service redémarré : **écart de score nul** sur les offres communes, là
 où la même expérience donnait un classement entièrement différent avant.
+
+## Chantier terminé : questions-réponses sur les offres (RAG)
+
+`src/generation/` (`rag.py`, `llm.py`) et `scripts/questionner.py`. Le modèle est
+derrière le protocole `ModeleLangage` ; Ollama est la seule implémentation.
+L'encodeur vient de `rechercher.construire_encodeur`, donc d'`obtenir_encodeur` :
+aucun nouveau chemin d'ajustement.
+
+- **La description est relue en base**, `Resultat` ne la portant pas : sans elle, le
+  modèle ne peut pas connaître les compétences demandées.
+- **`fiable` ne veut pas dire « vrai »** : les offres citées existent, rien de plus.
+  Une réponse « [1] Je ne trouve pas… », obtenue d'un vrai modèle, passait pour
+  fiable ; corrigé et testé.
+- **Modèle par défaut choisi sur cinq questions** et le corpus de démonstration :
+  un essai, pas une évaluation. Ne pas en tirer de pourcentage.
+- Le RAG n'est pas branché sur l'API ni sur l'interface web.
 
 ## Chantiers à elle, hors code
 
